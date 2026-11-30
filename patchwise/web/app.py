@@ -3,21 +3,61 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from patchwise import services
+from patchwise.auth import login as auth_login
+from patchwise.auth import sessions
 from patchwise.db.connection import init_db
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+SESSION_COOKIE = "pw_session"
+PUBLIC_PATHS = {"/login", "/health"}        # the ONLY pages that work without logging in
+READ_ONLY_METHODS = {"GET", "HEAD", "OPTIONS"}
+WRITE_EXEMPT_PATHS = {"/logout"}            # any logged-in user (even a viewer) may log out
 
 
-def create_app(db_path=None):
-    """Build the app. Tests pass a temporary db_path; normal use passes None."""
-    app = FastAPI(title="PatchWise")
+class NotLoggedIn(Exception):
+    """Raised by the login check; turned into a redirect to /login."""
+
+
+def create_app(db_path=None, require_login=True):
+    """Build the app. Tests pass a temporary db_path; normal use passes None.
+
+    require_login=True (the default) protects EVERY route on the server except
+    /login and /health. Only tests of page content may switch it off.
+    """
+    app = FastAPI(
+        title="PatchWise",
+        docs_url=None, redoc_url=None, openapi_url=None,   # no public API map
+    )
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     init_db(db_path)
+
+    def check_login(request: Request):
+        """Runs before EVERY route. This is the server-side gate; hiding buttons in
+        the page would not protect anything, because anyone can send requests by hand."""
+        token = request.cookies.get(SESSION_COOKIE)
+        user = sessions.get_session_user(db_path, token) if token else None
+        request.state.user = user
+        path = request.url.path
+        if path in PUBLIC_PATHS:
+            return
+        if user is None:
+            target = path + ("?" + request.url.query if request.url.query else "")
+            raise NotLoggedIn("/login?next=" + quote(target if request.method == "GET" else "/", safe="/"))
+        if (request.method not in READ_ONLY_METHODS and path not in WRITE_EXEMPT_PATHS
+                and user["role"] != "analyst"):
+            raise HTTPException(status_code=403, detail="Your role is read-only (viewer).")
+
+    if require_login:
+        app.router.dependencies.append(Depends(check_login))
+
+        @app.exception_handler(NotLoggedIn)
+        def not_logged_in(request: Request, exc: NotLoggedIn):
+            return RedirectResponse(str(exc), status_code=303)
 
     def read_upload(file: UploadFile):
         # Read at most limit+1 bytes: a huge file is detected without loading it all.
@@ -26,6 +66,36 @@ def create_app(db_path=None):
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/login")
+    def login_form(request: Request):
+        return templates.TemplateResponse(
+            request, "login.html",
+            {"error": "", "next": auth_login.safe_redirect_target(request.query_params.get("next", "/"))})
+
+    @app.post("/login")
+    def login_submit(request: Request, username: str = Form(""), password: str = Form(""),
+                     next: str = Form("/")):
+        user = auth_login.authenticate(db_path, username, password)
+        target = auth_login.safe_redirect_target(next)
+        if user is None:
+            # ONE generic message for unknown user, wrong password, deactivated or locked.
+            return templates.TemplateResponse(
+                request, "login.html",
+                {"error": "Invalid username or password.", "next": target}, status_code=401)
+        token = sessions.create_session(db_path, user["user_id"])
+        response = RedirectResponse(target, status_code=303)
+        response.set_cookie(SESSION_COOKIE, token, max_age=sessions.SESSION_SECONDS, path="/",
+                            httponly=True, samesite="lax",
+                            secure=(request.url.scheme == "https"))
+        return response
+
+    @app.post("/logout")
+    def logout(request: Request):
+        sessions.delete_session(db_path, request.cookies.get(SESSION_COOKIE))
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(SESSION_COOKIE, path="/")
+        return response
 
     @app.get("/")
     def index(request: Request):
