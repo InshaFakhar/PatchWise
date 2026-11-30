@@ -29,6 +29,13 @@ def log_in(app, username="insha", password=PW):
     return client, response
 
 
+def csrf_of(client):
+    """The token the page embeds, exactly as a browser would read it."""
+    import re
+    page = client.get("/queue").text
+    return re.search(r'name="csrf-token" content="([0-9a-f]{64})"', page).group(1)
+
+
 def test_the_real_default_of_create_app_is_login_required():
     # conftest wraps create_app for the page tests; the real one must default to True
     import patchwise.web.app as webapp
@@ -114,7 +121,8 @@ def test_asking_for_a_page_while_logged_out_returns_you_there_after_login(app):
 def test_logout_kills_the_session_on_the_server(app):
     client, _ = log_in(app)
     old_cookie = client.cookies.get("pw_session")
-    assert client.post("/logout", follow_redirects=False).status_code == 303
+    token = csrf_of(client)
+    assert client.post("/logout", data={"csrf_token": token}, follow_redirects=False).status_code == 303
     stolen = TestClient(app)
     stolen.cookies.set("pw_session", old_cookie)
     assert stolen.get("/queue", follow_redirects=False).status_code == 303
@@ -132,10 +140,55 @@ def test_viewer_can_read_but_not_decide_upload_or_run_matching(app):
     assert client.get("/audit", follow_redirects=False).status_code == 200
     for path in ("/review/decide", "/matching/run", "/upload/inventory", "/upload/sbom"):
         assert client.post(path, data={}, follow_redirects=False).status_code == 403, path
-    assert client.post("/logout", follow_redirects=False).status_code == 303   # may still log out
+    token = csrf_of(client)
+    assert client.post("/logout", data={"csrf_token": token}, follow_redirects=False).status_code == 303   # may still log out
 
 
 def test_analyst_is_allowed_through_the_write_gate(app):
     client, _ = log_in(app)
-    response = client.post("/matching/run", follow_redirects=False)
+    response = client.post("/matching/run", data={"csrf_token": csrf_of(client)}, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/findings"
+
+
+# ---------- CSRF ----------
+
+def test_post_without_a_csrf_token_is_refused_even_when_logged_in(app):
+    client, _ = log_in(app)
+    for path in ("/matching/run", "/review/decide", "/logout"):
+        response = client.post(path, data={}, follow_redirects=False)
+        assert response.status_code == 403, path
+    assert client.get("/queue", follow_redirects=False).status_code == 200   # still logged in
+
+
+def test_wrong_csrf_token_is_refused(app):
+    client, _ = log_in(app)
+    for bad in ("0" * 64, "abc", ""):
+        response = client.post("/matching/run", data={"csrf_token": bad}, follow_redirects=False)
+        assert response.status_code == 403
+
+
+def test_token_from_another_users_session_does_not_work(app):
+    insha, _ = log_in(app)
+    other, _ = log_in(app, "vera")
+    assert insha.post("/matching/run", data={"csrf_token": csrf_of(other)},
+                      follow_redirects=False).status_code == 403
+
+
+def test_token_can_also_be_sent_as_a_header(app):
+    client, _ = log_in(app)
+    response = client.post("/matching/run", headers={"X-CSRF-Token": csrf_of(client)},
+                           follow_redirects=False)
+    assert response.status_code == 303
+
+
+def test_pages_carry_the_token_and_the_script_that_adds_it_to_forms(app):
+    client, _ = log_in(app)
+    text = client.get("/findings").text
+    assert 'name="csrf-token"' in text
+    assert 'field.name = "csrf_token"' in text
+    assert 'name="csrf-token"' not in TestClient(app).get("/login").text   # no token for strangers
+
+
+def test_login_form_still_works_without_a_csrf_token(app):
+    _, response = log_in(app)       # there is no session yet, so nothing to forge
+    assert response.status_code == 303

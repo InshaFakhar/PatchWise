@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from patchwise import services
+from patchwise.auth import csrf
 from patchwise.auth import login as auth_login
 from patchwise.auth import sessions
 from patchwise.db.connection import init_db
@@ -36,12 +37,13 @@ def create_app(db_path=None, require_login=True):
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
     init_db(db_path)
 
-    def check_login(request: Request):
+    async def check_login(request: Request):
         """Runs before EVERY route. This is the server-side gate; hiding buttons in
         the page would not protect anything, because anyone can send requests by hand."""
         token = request.cookies.get(SESSION_COOKIE)
         user = sessions.get_session_user(db_path, token) if token else None
         request.state.user = user
+        request.state.csrf = csrf.make_token(token) if user else None   # base.html puts it in every form
         path = request.url.path
         if path in PUBLIC_PATHS:
             return
@@ -51,6 +53,12 @@ def create_app(db_path=None, require_login=True):
         if (request.method not in READ_ONLY_METHODS and path not in WRITE_EXEMPT_PATHS
                 and user["role"] != "analyst"):
             raise HTTPException(status_code=403, detail="Your role is read-only (viewer).")
+        if request.method not in READ_ONLY_METHODS:
+            # CSRF: a state-changing request must carry the token of THIS session.
+            form = await request.form()
+            submitted = form.get(csrf.FIELD_NAME) or request.headers.get(csrf.HEADER_NAME)
+            if not csrf.is_valid(token, submitted):
+                raise HTTPException(status_code=403, detail="Missing or invalid CSRF token. Reload the page and try again.")
 
     if require_login:
         app.router.dependencies.append(Depends(check_login))
