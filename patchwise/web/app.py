@@ -110,6 +110,11 @@ def create_app(db_path=None, require_login=True):
         assets = services.list_assets(db_path)
         return templates.TemplateResponse(request, "index.html", {"assets": assets})
 
+    @app.get("/dashboard")
+    def dashboard(request: Request):
+        return templates.TemplateResponse(
+            request, "dashboard.html", {"d": services.dashboard_summary(db_path)})
+
     @app.get("/assets/{asset_id}")
     def asset_detail(request: Request, asset_id: str):
         asset = services.get_asset(asset_id, db_path)

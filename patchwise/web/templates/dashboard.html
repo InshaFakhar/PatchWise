@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - PatchWise{% endblock %}
+{% block content %}
+{% macro bars(items, colour) %}
+  {% for b in items %}
+  <div class="d-flex align-items-center mb-1 small">
+    <div class="text-truncate pe-2" style="width:42%" title="{{ b.label }}">{{ b.label }}</div>
+    <div class="flex-grow-1 bg-light rounded">
+      <svg width="100%" height="18" role="img" aria-label="{{ b.label }}: {{ b.value }}" style="display:block">
+        <rect x="0" y="0" width="{{ b.pct }}%" height="18" rx="3" fill="{{ colour }}"></rect>
+      </svg>
+    </div>
+    <div class="ps-2 text-end fw-semibold" style="width:3.2rem">{{ b.value }}</div>
+  </div>
+  {% endfor %}
+{% endmacro %}
+<h1 class="h3">Dashboard</h1>
+<p class="text-muted">A summary of the stored data. Every number is a count or a score already stored;
+nothing here is estimated by an AI.</p>
+
+{% if not d.findings %}
+  <div class="alert alert-info">
+    No findings yet. Load assets and SBOMs, then open <a href="/findings">Findings</a> and press <strong>Run matching</strong>.
+  </div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  {% for label, value in [('Assets', d.assets), ('Components', d.components), ('Findings', d.findings),
+                          ('In CISA KEV', d.in_kev), ('Need analyst check', d.needs_check), ('Undecided', d.undecided)] %}
+  <div class="col-6 col-md-4 col-lg-2">
+    <div class="border rounded p-3 text-center h-100">
+      <div class="display-6 fw-bold" style="color:var(--pw-navy)">{{ value }}</div>
+      <div class="small text-muted">{{ label }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <h2 class="h6 text-uppercase text-muted">Top 10 by PatchWise score</h2>
+    {{ bars(d.top_bars, 'var(--pw-accent)') }}
+  </div>
+  <div class="col-lg-6">
+    <h2 class="h6 text-uppercase text-muted">Findings by match status</h2>
+    {{ bars(d.status_bars, '#3b6fb6') }}
+    <h2 class="h6 text-uppercase text-muted mt-4">Findings by score band</h2>
+    {{ bars(d.band_bars, '#c8553d') }}
+  </div>
+  <div class="col-lg-6">
+    <h2 class="h6 text-uppercase text-muted">Findings per asset</h2>
+    {{ bars(d.asset_bars, '#6c757d') }}
+  </div>
+  <div class="col-lg-6">
+    <h2 class="h6 text-uppercase text-muted">Analyst decisions</h2>
+    {{ bars(d.decision_bars, 'var(--pw-navy-2)') }}
+  </div>
+</div>
+{% endblock %}

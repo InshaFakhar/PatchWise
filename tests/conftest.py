@@ -6,6 +6,13 @@ in app.py is True (secure), and tests/test_web_auth.py always passes
 require_login=True explicitly and also checks the real default.
 """
 
+import os
+
+# Tests must not depend on the shell they run in. If PATCHWISE_DB is set in this
+# PowerShell window (for the demo database), remove it BEFORE patchwise is imported,
+# so DEFAULT_DB_PATH is the normal data/patchwise.db and no test can touch the demo database.
+os.environ.pop("PATCHWISE_DB", None)
+
 try:
     import patchwise.web.app as webapp
 except ImportError:          # FastAPI not installed: only the web tests need it

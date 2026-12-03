@@ -103,6 +103,8 @@ def set_password(db_path, username, new_password):
         _require_user(conn, username)
         conn.execute("UPDATE users SET password_hash = ? WHERE username = ?",
                      (new_hash, username.strip()))
+        # A new password also lifts a login lock (the failed attempts belonged to the old one).
+        conn.execute("DELETE FROM login_attempts WHERE username = ?", (username.strip(),))
         conn.commit()
     finally:
         conn.close()

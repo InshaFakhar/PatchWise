@@ -48,6 +48,7 @@
       <a class="pw-brand navbar-brand" href="/">Patch<span>Wise</span></a>
       {% block nav %}
       <div>
+        <a class="btn btn-outline-light btn-sm me-1 {{ 'active' if p.startswith('/dashboard') }}" href="/dashboard">Dashboard</a>
         <a class="btn btn-outline-light btn-sm me-1 {{ 'active' if p == '/' or p.startswith('/assets') }}" href="/">Assets</a>
         <a class="btn btn-outline-light btn-sm me-1 {{ 'active' if p.startswith('/findings') }}" href="/findings">Findings</a>
         <a class="btn btn-outline-light btn-sm me-1 {{ 'active' if p.startswith('/ranking') }}" href="/ranking">Ranking</a>

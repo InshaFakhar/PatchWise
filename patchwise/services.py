@@ -156,6 +156,46 @@ def sensitivity_report(db_path=None, config=None):
     return analysis.sensitivity(list_findings(db_path), cfg)
 
 
+# ---------- dashboard ----------
+
+def _bars(pairs, top=None):
+    """[(label, value), ...] -> [{'label', 'value', 'pct'}] where pct is the bar width (0-100)."""
+    biggest = max((v for _, v in pairs), default=0)
+    return [{"label": label, "value": value, "pct": round(100 * value / biggest) if biggest else 0}
+            for label, value in (pairs[:top] if top else pairs)]
+
+
+def dashboard_summary(db_path=None):
+    """Numbers for the dashboard page. Only counts what is stored; nothing is estimated."""
+    assets = list_assets(db_path)
+    ranked = list_ranked(db_path)
+    queue = list_queue(db_path)
+    statuses = count_by_status(ranked)
+    per_asset = {}
+    for f in ranked:
+        per_asset[f["hostname"]] = per_asset.get(f["hostname"], 0) + 1
+    bands = {"90-100": 0, "70-89": 0, "50-69": 0, "below 50": 0}
+    for f in ranked:
+        key = ("90-100" if f["score"] >= 90 else "70-89" if f["score"] >= 70
+               else "50-69" if f["score"] >= 50 else "below 50")
+        bands[key] += 1
+    counts = review_queue.queue_counts(queue)
+    return {
+        "assets": len(assets),
+        "components": sum(a["component_count"] for a in assets),
+        "findings": len(ranked),
+        "in_kev": sum(1 for f in ranked if f["in_kev"]),
+        "needs_check": statuses["probable"] + statuses["uncertain"] + statuses["insufficient_data"],
+        "undecided": counts["undecided"],
+        "status_bars": _bars([(k.replace("_", " "), v) for k, v in statuses.items()]),
+        "top_bars": _bars([(f"{f['cve_id']} / {f['component']} @ {f['hostname']}", round(f["score"], 1)) for f in ranked], top=10),
+        "asset_bars": _bars(sorted(per_asset.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "band_bars": _bars(list(bands.items())),
+        "decision_bars": _bars([("accept", counts["accept"]), ("bump", counts["bump"]),
+                                ("defer", counts["defer"]), ("undecided", counts["undecided"])]),
+    }
+
+
 # ---------- review (Accept / Bump / Defer), audit, export ----------
 
 def record_decision(component_id, cve_id, action, reason, analyst, db_path=None, user_id=None):

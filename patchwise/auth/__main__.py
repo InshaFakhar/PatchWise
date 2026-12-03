@@ -3,6 +3,10 @@
     python -m patchwise.auth create-user --username insha --role analyst
     python -m patchwise.auth list-users
     python -m patchwise.auth deactivate-user --username insha
+    python -m patchwise.auth set-password --username insha     (also lifts a login lock)
+
+Note: --db (if used) goes BEFORE the command, e.g.
+    python -m patchwise.auth --db data/demo.db list-users
 
 The password is typed at a hidden prompt (getpass), so it is not shown on screen,
 not saved in shell history and not part of any file in the project.
@@ -27,6 +31,8 @@ def main(argv=None, password_reader=getpass.getpass):
     sub.add_parser("list-users")
     deact = sub.add_parser("deactivate-user")
     deact.add_argument("--username", required=True)
+    setpw = sub.add_parser("set-password", help="give a user a new password and lift any login lock")
+    setpw.add_argument("--username", required=True)
     args = parser.parse_args(argv)
 
     try:
@@ -44,6 +50,13 @@ def main(argv=None, password_reader=getpass.getpass):
             for u in rows:
                 state = "active" if u["is_active"] else "deactivated"
                 print(f"{u['user_id']:>3}  {u['username']:<20} {u['role']:<8} {state}  {u['created_at']}")
+        elif args.command == "set-password":
+            first = password_reader("New password (12-128 characters): ")
+            if first != password_reader("Repeat new password: "):
+                print("Passwords do not match. Nothing was saved.")
+                return 1
+            users.set_password(args.db, args.username, first)
+            print(f"Password changed for '{args.username}'. Any login lock was lifted.")
         elif args.command == "deactivate-user":
             users.deactivate_user(args.db, args.username)
             print(f"User '{args.username}' deactivated.")
