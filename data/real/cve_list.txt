@@ -1,7 +1,18 @@
-asset_id,hostname,asset_type,criticality,exposure,environment
-R001,shop-web-01,server,Critical,Internet-facing,prod
-R002,orders-app-01,application,High,Internet-facing,prod
-R003,portal-api-01,application,High,DMZ,prod
-R004,analytics-01,server,Medium,Internal,prod
-R005,db-prod-02,database,Critical,Internal,prod
-R006,mq-gateway-01,server,High,DMZ,prod
+# CVEs for the PatchWise demo and evaluation (real, public vulnerabilities).
+# One CVE id per line. These are only the IDs: every detail (CVSS, affected versions,
+# KEV status, EPSS) is downloaded from NVD / CISA / FIRST by fetch_public, never typed by hand.
+CVE-2021-44228   # Apache Log4j2 ("Log4Shell")
+CVE-2021-45046   # Apache Log4j2 (incomplete fix)
+CVE-2022-22965   # Spring Framework ("Spring4Shell")
+CVE-2022-42889   # Apache Commons Text ("Text4Shell")
+CVE-2017-5638    # Apache Struts 2
+CVE-2014-0160    # OpenSSL ("Heartbleed")
+CVE-2022-0778    # OpenSSL (infinite loop in BN_mod_sqrt)
+CVE-2021-3156    # sudo ("Baron Samedit")
+CVE-2021-41773   # Apache HTTP Server path traversal
+CVE-2023-4863    # libwebp heap buffer overflow
+CVE-2021-23337   # lodash command injection
+CVE-2023-30861   # Flask session cookie issue
+CVE-2019-11043   # PHP-FPM remote code execution
+CVE-2020-1938    # Apache Tomcat AJP ("Ghostcat")
+CVE-2023-46604   # Apache ActiveMQ remote code execution
