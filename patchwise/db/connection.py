@@ -4,12 +4,15 @@ Only this package talks to the database file directly. Other modules call
 these helpers, so the database rules live in one place.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
 # .../PatchWise/patchwise/db/connection.py -> parents[2] is the project root.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "patchwise.db"
+# PATCHWISE_DB (environment variable) lets the web app and the commands use another database file,
+# for example the demo database, without changing any code.
+DEFAULT_DB_PATH = Path(os.environ.get("PATCHWISE_DB") or PROJECT_ROOT / "data" / "patchwise.db")
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
