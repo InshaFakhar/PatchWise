@@ -24,6 +24,18 @@ def get_connection(db_path=None):
     return conn
 
 
+def _add_missing_columns(conn):
+    """Small migrations for databases created before a column existed.
+
+    decisions.analyst_user_id: which logged-in user made the decision. Old rows keep it
+    empty (NULL) because they were saved with a typed name only. ALTER TABLE ... ADD COLUMN
+    does not change any existing row, so the append-only audit history stays untouched.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(decisions)")}
+    if columns and "analyst_user_id" not in columns:
+        conn.execute("ALTER TABLE decisions ADD COLUMN analyst_user_id INTEGER REFERENCES users (user_id)")
+
+
 def init_db(db_path=None):
     """Create the tables (safe to run repeatedly).
 
@@ -36,6 +48,7 @@ def init_db(db_path=None):
     try:
         for schema_file in schema_files:
             conn.executescript(schema_file.read_text(encoding="utf-8"))
+        _add_missing_columns(conn)
         conn.commit()
     finally:
         conn.close()

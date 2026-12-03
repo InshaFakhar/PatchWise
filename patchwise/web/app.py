@@ -130,7 +130,7 @@ def create_app(db_path=None, require_login=True):
         return templates.TemplateResponse(
             request, "ranking.html",
             {
-                "ranked": services.list_ranked(db_path),
+                "ranked": services.list_ranked_explained(db_path),
                 "weights": services.weight_shares(),
                 "sensitivity": services.sensitivity_report(db_path),
             },
@@ -152,18 +152,28 @@ def create_app(db_path=None, require_login=True):
 
     @app.post("/review/decide")
     def review_decide(
+        request: Request,
         component_id: str = Form(""),
         cve_id: str = Form(""),
         action: str = Form(""),
         reason: str = Form(""),
         analyst: str = Form(""),
     ):
+        # Who decided comes from the logged-in session, never from the form: a browser
+        # cannot claim to be someone else. (Without login, as in page-content tests, the
+        # typed name is used.)
+        user = getattr(request.state, "user", None)
+        user_id = None
+        if user:
+            analyst, user_id = user["username"], user["user_id"]
         try:
-            services.record_decision(component_id, cve_id, action, reason, analyst, db_path)
+            services.record_decision(component_id, cve_id, action, reason, analyst, db_path,
+                                     user_id=user_id)
         except ValueError as exc:
             return RedirectResponse("/queue?error=" + quote(str(exc)[:200]), status_code=303)
         response = RedirectResponse("/queue", status_code=303)
-        response.set_cookie("analyst", analyst.strip()[:80], httponly=True, samesite="lax")
+        if not user:
+            response.set_cookie("analyst", analyst.strip()[:80], httponly=True, samesite="lax")
         return response
 
     @app.get("/audit")

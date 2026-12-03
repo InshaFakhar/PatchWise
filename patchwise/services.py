@@ -11,6 +11,7 @@ from patchwise.db.connection import get_connection, init_db
 from patchwise.ingest.inventory import import_inventory
 from patchwise.ingest.sbom import import_sbom
 from patchwise.matching import matcher
+from patchwise.explain import adapter as explainer
 from patchwise.export import reports
 from patchwise.ranking import analysis, scoring
 from patchwise.review import decisions, queue as review_queue
@@ -131,6 +132,18 @@ def list_ranked(db_path=None, config=None):
     return ranked
 
 
+def list_ranked_explained(db_path=None, config=None, llm=None):
+    """list_ranked() plus an 'explanation' for each item: {"text", "source", "fallback_reason"}.
+
+    The explanation only DESCRIBES the stored rank/score/factors; it never changes them.
+    llm=None means the template explanation (always available, works offline).
+    """
+    ranked = list_ranked(db_path, config)
+    for item in ranked:
+        item["explanation"] = explainer.explain(item, llm=llm)
+    return ranked
+
+
 def weight_shares(config=None):
     """[('CVSS', 20.0), ('EPSS', 25.0), ...]: the weights as percentages, in display order."""
     shares = scoring.weight_shares(config)
@@ -145,7 +158,7 @@ def sensitivity_report(db_path=None, config=None):
 
 # ---------- review (Accept / Bump / Defer), audit, export ----------
 
-def record_decision(component_id, cve_id, action, reason, analyst, db_path=None):
+def record_decision(component_id, cve_id, action, reason, analyst, db_path=None, user_id=None):
     """Save one analyst decision. Raises ValueError with a clear message if it is not valid."""
     cid, cve_id, action, reason, analyst = decisions.validate_decision(
         component_id, cve_id, action, reason, analyst)
@@ -158,7 +171,7 @@ def record_decision(component_id, cve_id, action, reason, analyst, db_path=None)
         with conn:
             decision_id = decisions.add_decision(
                 conn, cid, cve_id, action, reason, analyst,
-                rank=finding["rank"], score=finding["score"])
+                rank=finding["rank"], score=finding["score"], analyst_user_id=user_id)
     finally:
         conn.close()
     return decision_id
