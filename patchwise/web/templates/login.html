@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Log in - PatchWise{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+<div class="row justify-content-center py-4">
+  <div class="col-md-6 col-lg-5">
+    <div class="text-center mb-4">
+      <h1 class="h3 mb-1">Log in to PatchWise</h1>
+      <p class="text-muted mb-0">Vulnerability prioritization, with a human making the final call.</p>
+    </div>
+    {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+    <form method="post" action="/login" autocomplete="off">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="mb-3">
+        <label class="form-label" for="username">Username</label>
+        <input class="form-control" id="username" name="username" maxlength="64" required autofocus>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="password">Password</label>
+        <input class="form-control" id="password" name="password" type="password" maxlength="128" required>
+      </div>
+      <button class="btn btn-primary" type="submit">Log in</button>
+    </form>
+    <p class="small text-muted mt-3">After 5 wrong attempts, logging in is paused for 15 minutes.</p>
+  </div>
+</div>
+{% endblock %}

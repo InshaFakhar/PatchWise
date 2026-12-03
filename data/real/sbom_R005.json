@@ -1,0 +1,27 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "R005"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "openssl",
+      "version": "1.0.1f",
+      "group": "openssl",
+      "cpe": "cpe:2.3:a:openssl:openssl:1.0.1f:*:*:*:*:*:*:*"
+    },
+    {
+      "type": "application",
+      "name": "sudo",
+      "version": "1.8.31",
+      "group": "sudo_project",
+      "cpe": "cpe:2.3:a:sudo_project:sudo:1.8.31:*:*:*:*:*:*:*"
+    }
+  ]
+}

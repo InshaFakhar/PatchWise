@@ -1,0 +1,7 @@
+asset_id,hostname,asset_type,criticality,exposure,environment
+R001,shop-web-01,server,Critical,Internet-facing,prod
+R002,orders-app-01,application,High,Internet-facing,prod
+R003,portal-api-01,application,High,DMZ,prod
+R004,analytics-01,server,Medium,Internal,prod
+R005,db-prod-02,database,Critical,Internal,prod
+R006,mq-gateway-01,server,High,DMZ,prod

@@ -4,12 +4,15 @@ Only this package talks to the database file directly. Other modules call
 these helpers, so the database rules live in one place.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
 # .../PatchWise/patchwise/db/connection.py -> parents[2] is the project root.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "patchwise.db"
+# PATCHWISE_DB (environment variable) lets the web app and the commands use another database file,
+# for example the demo database, without changing any code.
+DEFAULT_DB_PATH = Path(os.environ.get("PATCHWISE_DB") or PROJECT_ROOT / "data" / "patchwise.db")
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 
@@ -24,6 +27,18 @@ def get_connection(db_path=None):
     return conn
 
 
+def _add_missing_columns(conn):
+    """Small migrations for databases created before a column existed.
+
+    decisions.analyst_user_id: which logged-in user made the decision. Old rows keep it
+    empty (NULL) because they were saved with a typed name only. ALTER TABLE ... ADD COLUMN
+    does not change any existing row, so the append-only audit history stays untouched.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(decisions)")}
+    if columns and "analyst_user_id" not in columns:
+        conn.execute("ALTER TABLE decisions ADD COLUMN analyst_user_id INTEGER REFERENCES users (user_id)")
+
+
 def init_db(db_path=None):
     """Create the tables (safe to run repeatedly).
 
@@ -36,6 +51,7 @@ def init_db(db_path=None):
     try:
         for schema_file in schema_files:
             conn.executescript(schema_file.read_text(encoding="utf-8"))
+        _add_missing_columns(conn)
         conn.commit()
     finally:
         conn.close()

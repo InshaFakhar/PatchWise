@@ -307,3 +307,50 @@ def test_findings_are_sorted_by_certainty(tmp_path):
 def test_count_by_status_has_all_four_keys():
     assert services.count_by_status([]) == {
         "confirmed": 0, "probable": 0, "uncertain": 0, "insufficient_data": 0}
+
+
+# ---------- real-data fixes (Maven group, partial names) ----------
+
+from patchwise.matching.matcher import FUZZY_VENDOR
+
+
+def test_maven_group_containing_the_vendor_counts_as_same_vendor():
+    # SBOM group 'org.apache.commons' vs NVD vendor 'apache'
+    c = comp(name="commons-text", vendor="org.apache.commons", version="1.9")
+    r = row(vendor="apache", product="commons_text", version_end_excluding="1.10.0")
+    assert name_evidence(c, r) == NAME_VENDOR
+    assert one([c], [r])["status"] == "confirmed"
+
+
+def test_unrelated_group_is_still_a_vendor_conflict():
+    c = comp(name="commons-text", vendor="com.other.company")
+    r = row(vendor="apache", product="commons_text")
+    assert name_evidence(c, r) == VENDOR_CONFLICT
+
+
+def test_vendor_word_inside_group_must_be_a_whole_word():
+    c = comp(name="commons-text", vendor="org.apachecommons")   # 'apache' is not a whole word here
+    r = row(vendor="apache", product="commons_text")
+    assert name_evidence(c, r) == VENDOR_CONFLICT
+
+
+def test_partial_name_with_agreeing_vendor_is_probable_not_uncertain():
+    c = comp(name="log4j-core", vendor="org.apache.logging.log4j", version="2.14.1")
+    r = row(vendor="apache", product="log4j", version_start_including="2.13.0", version_end_excluding="2.16.0")
+    m = one([c], [r])
+    assert m["name_evidence"] == FUZZY_VENDOR and m["status"] == "probable"
+    assert "vendor agrees" in m["reason"]
+
+
+def test_partial_name_with_unknown_vendor_stays_uncertain():
+    c = comp(name="log4j-core", vendor=None, version="2.14.1")
+    r = row(vendor="apache", product="log4j", version_end_excluding="2.16.0")
+    assert one([c], [r])["status"] == "uncertain"
+
+
+def test_short_component_name_inside_a_longer_product_is_not_a_match():
+    # npm 'express' must not match Cisco 'unity_express'
+    c = comp(name="express", vendor=None, version="4.18.2")
+    r = row(vendor="cisco", product="unity_express", version_end_excluding="12.5")
+    assert name_evidence(c, r) is None
+    assert one([c], [r]) is None
