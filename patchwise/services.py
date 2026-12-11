@@ -165,6 +165,28 @@ def _bars(pairs, top=None):
             for label, value in (pairs[:top] if top else pairs)]
 
 
+STATUS_COLOURS = ["#1f9d6b", "#3b82f6", "#f59e0b", "#94a3b8"]      # confirmed, probable, uncertain, insufficient
+BAND_COLOURS = ["#dc2626", "#f97316", "#eab308", "#60a5fa"]        # 90-100, 70-89, 50-69, below 50
+DECISION_COLOURS = ["#1f9d6b", "#f97316", "#94a3b8", "#cbd5e1"]    # accept, bump, defer, undecided
+
+
+def _donut(bars, colours):
+    """Turn [{'label','value'}] into donut-chart slices.
+
+    The SVG circle has radius 15.9155, so its circumference is exactly 100. A slice
+    therefore needs only its percentage (dash) and where it starts (offset); the browser
+    draws it. Plain arithmetic, no chart library.
+    """
+    total = sum(b["value"] for b in bars)
+    slices, used = [], 0.0
+    for b, colour in zip(bars, colours):
+        pct = 100 * b["value"] / total if total else 0
+        slices.append({"label": b["label"], "value": b["value"], "pct": round(pct, 1), "colour": colour,
+                       "dash": round(pct, 3), "gap": round(100 - pct, 3), "offset": round(25 - used, 3)})
+        used += pct
+    return {"total": total, "slices": slices}
+
+
 def dashboard_summary(db_path=None):
     """Numbers for the dashboard page. Only counts what is stored; nothing is estimated."""
     assets = list_assets(db_path)
@@ -180,19 +202,25 @@ def dashboard_summary(db_path=None):
                else "50-69" if f["score"] >= 50 else "below 50")
         bands[key] += 1
     counts = review_queue.queue_counts(queue)
+    status_bars = _bars([(k.replace("_", " "), v) for k, v in statuses.items()])
+    band_bars = _bars(list(bands.items()))
+    decision_bars = _bars([("accept", counts["accept"]), ("bump", counts["bump"]),
+                           ("defer", counts["defer"]), ("undecided", counts["undecided"])])
     return {
+        "status_donut": _donut(status_bars, STATUS_COLOURS),
+        "band_donut": _donut(band_bars, BAND_COLOURS),
+        "decision_donut": _donut(decision_bars, DECISION_COLOURS),
         "assets": len(assets),
         "components": sum(a["component_count"] for a in assets),
         "findings": len(ranked),
         "in_kev": sum(1 for f in ranked if f["in_kev"]),
         "needs_check": statuses["probable"] + statuses["uncertain"] + statuses["insufficient_data"],
         "undecided": counts["undecided"],
-        "status_bars": _bars([(k.replace("_", " "), v) for k, v in statuses.items()]),
+        "status_bars": status_bars,
         "top_bars": _bars([(f"{f['cve_id']} / {f['component']} @ {f['hostname']}", round(f["score"], 1)) for f in ranked], top=10),
         "asset_bars": _bars(sorted(per_asset.items(), key=lambda kv: (-kv[1], kv[0]))),
-        "band_bars": _bars(list(bands.items())),
-        "decision_bars": _bars([("accept", counts["accept"]), ("bump", counts["bump"]),
-                                ("defer", counts["defer"]), ("undecided", counts["undecided"])]),
+        "band_bars": band_bars,
+        "decision_bars": decision_bars,
     }
 
 

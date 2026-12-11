@@ -42,3 +42,36 @@ def test_a_decision_moves_a_finding_out_of_undecided(tmp_path):
     services.record_decision(first["component_id"], first["cve_id"], "accept", "ok", "tester", db)
     after = services.dashboard_summary(db)
     assert after["undecided"] == d["undecided"] - 1
+
+
+# ---------- donut charts ----------
+
+def test_donut_slices_add_up_to_the_whole_circle(tmp_path):
+    d, _ = summary(tmp_path)
+    for key in ("status_donut", "band_donut", "decision_donut"):
+        chart = d[key]
+        assert chart["total"] == d["findings"]
+        assert abs(sum(s["dash"] for s in chart["slices"]) - 100) < 0.01
+        assert all(abs(s["dash"] + s["gap"] - 100) < 0.01 for s in chart["slices"])
+
+
+def test_donut_slices_start_where_the_previous_one_ended(tmp_path):
+    d, _ = summary(tmp_path)
+    slices = d["status_donut"]["slices"]
+    start = 25.0                     # SVG circles start at 3 o'clock; 25 moves the start to 12 o'clock
+    for s in slices:
+        assert abs(s["offset"] - start) < 0.01
+        start -= s["dash"]
+
+
+def test_donut_of_an_empty_database_is_all_zero(tmp_path):
+    d, _ = summary(tmp_path, run=False)
+    chart = d["status_donut"]
+    assert chart["total"] == 0 and all(s["dash"] == 0 and s["pct"] == 0 for s in chart["slices"])
+
+
+def test_donut_percentages_match_the_counts():
+    from patchwise.services import _donut
+    chart = _donut([{"label": "a", "value": 1}, {"label": "b", "value": 3}], ["#111", "#222"])
+    assert [s["pct"] for s in chart["slices"]] == [25.0, 75.0]
+    assert chart["slices"][1]["offset"] == 0.0

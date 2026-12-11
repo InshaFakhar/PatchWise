@@ -25,3 +25,4 @@ data/real/nvd.json
 data/real/epss.csv
 data/real/FETCH_INFO.json
 .env
+data/real_backup/

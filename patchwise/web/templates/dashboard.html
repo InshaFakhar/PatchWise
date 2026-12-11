@@ -14,46 +14,62 @@
   </div>
   {% endfor %}
 {% endmacro %}
-<h1 class="h3">Dashboard</h1>
+{% macro donut(chart) %}
+  <div class="d-flex align-items-center gap-3 flex-wrap">
+    <svg viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="Donut chart, total {{ chart.total }}">
+      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="#eef1f6" stroke-width="5"></circle>
+      {% for s in chart.slices if s.value %}
+      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="{{ s.colour }}" stroke-width="5"
+              stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}">
+        <title>{{ s.label }}: {{ s.value }} ({{ s.pct }}%)</title>
+      </circle>
+      {% endfor %}
+      <text x="21" y="21.8" text-anchor="middle" font-size="7" font-weight="700" fill="#14213d">{{ chart.total }}</text>
+      <text x="21" y="27" text-anchor="middle" font-size="2.6" fill="#6b7488">total</text>
+    </svg>
+    <ul class="list-unstyled small mb-0">
+      {% for s in chart.slices %}
+      <li class="mb-1"><svg width="11" height="11" style="vertical-align:-1px"><rect width="11" height="11" rx="3" fill="{{ s.colour }}"></rect></svg>
+        {{ s.label }} <strong>{{ s.value }}</strong> <span class="text-muted">({{ s.pct }}%)</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endmacro %}
+<div class="d-flex justify-content-between align-items-center mb-1">
+  <h1 class="h3 mb-0">Dashboard</h1>
+  <a class="btn btn-primary btn-sm" href="/queue"><i class="bi bi-check2-square me-1"></i>Open review queue</a>
+</div>
 <p class="text-muted">A summary of the stored data. Every number is a count or a score already stored;
 nothing here is estimated by an AI.</p>
 
 {% if not d.findings %}
   <div class="alert alert-info">
-    No findings yet. Load assets and SBOMs, then open <a href="/findings">Findings</a> and press <strong>Run matching</strong>.
+    <i class="bi bi-info-circle me-1"></i>No findings yet. Load assets and SBOMs, then open <a href="/findings">Findings</a> and press <strong>Run matching</strong>.
   </div>
 {% endif %}
 
 <div class="row g-3 mb-4">
-  {% for label, value in [('Assets', d.assets), ('Components', d.components), ('Findings', d.findings),
-                          ('In CISA KEV', d.in_kev), ('Need analyst check', d.needs_check), ('Undecided', d.undecided)] %}
-  <div class="col-6 col-md-4 col-lg-2">
-    <div class="border rounded p-3 text-center h-100">
-      <div class="display-6 fw-bold" style="color:var(--pw-navy)">{{ value }}</div>
-      <div class="small text-muted">{{ label }}</div>
+  {% for label, value, icon, colour in [
+      ('Assets', d.assets, 'bi-hdd-network', '#3b82f6'),
+      ('Components', d.components, 'bi-box-seam', '#6366f1'),
+      ('Findings', d.findings, 'bi-bug', '#f97316'),
+      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', '#dc2626'),
+      ('Need analyst check', d.needs_check, 'bi-search', '#eab308'),
+      ('Undecided', d.undecided, 'bi-hourglass-split', '#14b8a6')] %}
+  <div class="col-6 col-md-4 col-xxl-2">
+    <div class="pw-kpi">
+      <div class="icon" style="background:{{ colour }}"><i class="bi {{ icon }}"></i></div>
+      <div><div class="num">{{ value }}</div><div class="lbl">{{ label }}</div></div>
     </div>
   </div>
   {% endfor %}
 </div>
 
-<div class="row g-4">
-  <div class="col-lg-6">
-    <h2 class="h6 text-uppercase text-muted">Top 10 by PatchWise score</h2>
-    {{ bars(d.top_bars, 'var(--pw-accent)') }}
-  </div>
-  <div class="col-lg-6">
-    <h2 class="h6 text-uppercase text-muted">Findings by match status</h2>
-    {{ bars(d.status_bars, '#3b6fb6') }}
-    <h2 class="h6 text-uppercase text-muted mt-4">Findings by score band</h2>
-    {{ bars(d.band_bars, '#c8553d') }}
-  </div>
-  <div class="col-lg-6">
-    <h2 class="h6 text-uppercase text-muted">Findings per asset</h2>
-    {{ bars(d.asset_bars, '#6c757d') }}
-  </div>
-  <div class="col-lg-6">
-    <h2 class="h6 text-uppercase text-muted">Analyst decisions</h2>
-    {{ bars(d.decision_bars, 'var(--pw-navy-2)') }}
-  </div>
+<div class="row g-3">
+  <div class="col-lg-4"><div class="pw-card"><h2>Findings by match status</h2>{{ donut(d.status_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card"><h2>Findings by score band</h2>{{ donut(d.band_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card"><h2>Analyst decisions</h2>{{ donut(d.decision_donut) }}</div></div>
+  <div class="col-lg-7"><div class="pw-card"><h2>Top 10 by PatchWise score</h2>{{ bars(d.top_bars, 'var(--pw-accent)') }}</div></div>
+  <div class="col-lg-5"><div class="pw-card"><h2>Findings per asset</h2>{{ bars(d.asset_bars, '#6c757d') }}</div></div>
 </div>
 {% endblock %}

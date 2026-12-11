@@ -15,7 +15,7 @@ from patchwise.db.connection import init_db
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 SESSION_COOKIE = "pw_session"
-PUBLIC_PATHS = {"/login", "/health"}        # the ONLY pages that work without logging in
+PUBLIC_PATHS = {"/login", "/health", "/welcome"}   # the ONLY pages that work without logging in (/welcome holds no data)
 READ_ONLY_METHODS = {"GET", "HEAD", "OPTIONS"}
 WRITE_EXEMPT_PATHS = {"/logout"}            # any logged-in user (even a viewer) may log out
 
@@ -74,6 +74,11 @@ def create_app(db_path=None, require_login=True):
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/welcome")
+    def landing(request: Request):
+        """Public home page: explains PatchWise. It shows no stored data, only fixed text."""
+        return templates.TemplateResponse(request, "landing.html", {})
 
     @app.get("/login")
     def login_form(request: Request):
