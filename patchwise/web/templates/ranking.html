@@ -39,7 +39,7 @@
         <td><a href="/assets/{{ r.asset_id }}">{{ r.hostname }}</a>
             <div class="small text-muted">{{ r.criticality }}, {{ r.exposure }}</div></td>
         <td>{{ r.component }} {{ r.component_version or "(version unknown)" }}</td>
-        <td>{{ r.cve_id }}</td>
+        <td><a href="/findings/{{ r.match_id }}">{{ r.cve_id }}</a></td>
         {% for name in ['cvss', 'epss', 'kev', 'criticality', 'exposure'] %}
           {% set f = r.factors[name] %}
           <td>{% if f.unknown %}<span class="text-muted">unknown</span>{% else %}{{ "%.1f"|format(f.points) }}{% endif %}</td>

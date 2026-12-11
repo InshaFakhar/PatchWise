@@ -156,6 +156,93 @@ def sensitivity_report(db_path=None, config=None):
     return analysis.sensitivity(list_findings(db_path), cfg)
 
 
+# ---------- findings page and finding detail page ----------
+
+FACTOR_COLOURS = {"cvss": "#6366f1", "epss": "#f97316", "kev": "#ef4444",
+                  "criticality": "#14b8a6", "exposure": "#3b82f6"}
+NEEDS_CHECK = ("probable", "uncertain", "insufficient_data")
+SORTS = {
+    "rank": ("PatchWise rank", lambda f: f["rank"]),
+    "cvss": ("CVSS (high first)", lambda f: (f["cvss_score"] is None, -(f["cvss_score"] or 0), f["rank"])),
+    "epss": ("EPSS (high first)", lambda f: (f["epss_score"] is None, -(f["epss_score"] or 0), f["rank"])),
+    "asset": ("Asset name", lambda f: (f["hostname"], f["rank"])),
+}
+
+
+def findings_view(db_path=None, status="", kev="", q="", sort="rank"):
+    """Findings with their PatchWise rank, filtered and sorted for the Findings page.
+
+    Filtering and sorting only change what is SHOWN. The rank and score of a finding
+    never change here (they come from the ranking engine).
+    status: one match status, or "check" (= probable, uncertain or insufficient data).
+    kev:    "yes" shows only findings listed in CISA KEV.
+    q:      text searched in CVE, hostname and software name.
+    """
+    everything = list_ranked(db_path)
+    counts = count_by_status(everything)
+    status = status if status in matcher.STATUS_ORDER or status == "check" else ""
+    kev = "yes" if kev == "yes" else ""
+    sort = sort if sort in SORTS else "rank"
+    q = (q or "").strip()[:100]
+
+    rows = everything
+    if status == "check":
+        rows = [f for f in rows if f["status"] in NEEDS_CHECK]
+    elif status:
+        rows = [f for f in rows if f["status"] == status]
+    if kev:
+        rows = [f for f in rows if f["in_kev"]]
+    if q:
+        needle = q.lower()
+        rows = [f for f in rows if needle in f["cve_id"].lower() or needle in f["hostname"].lower()
+                or needle in f["component"].lower()]
+    rows = sorted(rows, key=SORTS[sort][1])
+    return {"rows": rows, "counts": counts, "total": len(everything), "shown": len(rows),
+            "status": status, "kev": kev, "q": q, "sort": sort,
+            "sort_choices": [(k, v[0]) for k, v in SORTS.items()],
+            "filtered": bool(status or kev or q)}
+
+
+def _raw_text(name, raw):
+    if name == "kev":
+        return "listed in CISA KEV" if raw else "not listed"
+    if raw is None:
+        return "unknown"
+    if name == "cvss":
+        return f"{raw:.1f} out of 10"
+    if name == "epss":
+        return f"{raw:.4f} (chance of exploitation in 30 days)"
+    return str(raw)
+
+
+def get_finding(match_id, db_path=None):
+    """Everything the Finding detail page shows, or None if there is no such finding."""
+    item = next((f for f in list_ranked_explained(db_path) if f["match_id"] == match_id), None)
+    if item is None:
+        return None
+    total = max(sum(v["weight"] for v in item["factors"].values()), 1e-9)
+    parts, x = [], 0.0
+    for name in scoring.FACTORS:
+        v = item["factors"][name]
+        width = v["points"] / total * 100
+        parts.append({"name": name, "label": scoring.FACTOR_LABELS[name],
+                      "raw": _raw_text(name, v["raw"]), "unknown": v["unknown"],
+                      "points": v["points"], "max_points": v["weight"],
+                      "colour": FACTOR_COLOURS[name],
+                      "x": round(x, 2), "width": round(width, 2)})
+        x += width
+    biggest = max((p for p in parts if not p["unknown"]), key=lambda p: p["points"], default=None)
+    conn = get_connection(db_path)
+    try:
+        latest = decisions.latest_decisions(conn).get((item["component_id"], item["cve_id"]))
+    finally:
+        conn.close()
+    history = [d for d in list_audit(db_path)
+               if d["component_id"] == item["component_id"] and d["cve_id"] == item["cve_id"]]
+    return {"f": item, "parts": parts, "biggest": biggest, "decision": latest, "history": history,
+            "needs_check": item["status"] in NEEDS_CHECK}
+
+
 # ---------- dashboard ----------
 
 def _bars(pairs, top=None):

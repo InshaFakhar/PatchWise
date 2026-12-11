@@ -49,18 +49,18 @@ nothing here is estimated by an AI.</p>
 {% endif %}
 
 <div class="row g-3 mb-4">
-  {% for label, value, icon, colour in [
-      ('Assets', d.assets, 'bi-hdd-network', '#3b82f6'),
-      ('Components', d.components, 'bi-box-seam', '#6366f1'),
-      ('Findings', d.findings, 'bi-bug', '#f97316'),
-      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', '#dc2626'),
-      ('Need analyst check', d.needs_check, 'bi-search', '#eab308'),
-      ('Undecided', d.undecided, 'bi-hourglass-split', '#14b8a6')] %}
+  {% for label, value, icon, colour, link in [
+      ('Assets', d.assets, 'bi-hdd-network', 'kpi-blue', '/'),
+      ('Components', d.components, 'bi-box-seam', 'kpi-indigo', '/'),
+      ('Findings', d.findings, 'bi-bug', 'kpi-orange', '/findings'),
+      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', 'kpi-red', '/findings?kev=yes'),
+      ('Need analyst check', d.needs_check, 'bi-search', 'kpi-yellow', '/findings?status=check'),
+      ('Undecided', d.undecided, 'bi-hourglass-split', 'kpi-teal', '/queue')] %}
   <div class="col-6 col-md-4 col-xxl-2">
-    <div class="pw-kpi">
-      <div class="icon" style="background:{{ colour }}"><i class="bi {{ icon }}"></i></div>
+    <a class="pw-kpi text-decoration-none" href="{{ link }}">
+      <div class="icon {{ colour }}"><i class="bi {{ icon }}"></i></div>
       <div><div class="num">{{ value }}</div><div class="lbl">{{ label }}</div></div>
-    </div>
+    </a>
   </div>
   {% endfor %}
 </div>

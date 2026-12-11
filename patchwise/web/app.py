@@ -128,12 +128,19 @@ def create_app(db_path=None, require_login=True):
         return templates.TemplateResponse(request, "asset.html", {"asset": asset})
 
     @app.get("/findings")
-    def findings(request: Request):
-        rows = services.list_findings(db_path)
-        counts = services.count_by_status(rows)
+    def findings(request: Request, status: str = "", kev: str = "", q: str = "", sort: str = "rank"):
+        view = services.findings_view(db_path, status=status, kev=kev, q=q, sort=sort)
+        return templates.TemplateResponse(request, "findings.html", {"v": view})
+
+    @app.get("/findings/{match_id}")
+    def finding_detail(request: Request, match_id: int):
+        detail = services.get_finding(match_id, db_path)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Finding not found")
         return templates.TemplateResponse(
-            request, "findings.html", {"findings": rows, "counts": counts}
-        )
+            request, "finding.html",
+            {"d": detail, "analyst": request.cookies.get("analyst", ""),
+             "error": request.query_params.get("error", "")[:200]})
 
     @app.get("/ranking")
     def ranking(request: Request):
@@ -168,20 +175,23 @@ def create_app(db_path=None, require_login=True):
         action: str = Form(""),
         reason: str = Form(""),
         analyst: str = Form(""),
+        back: str = Form(""),
     ):
         # Who decided comes from the logged-in session, never from the form: a browser
         # cannot claim to be someone else. (Without login, as in page-content tests, the
         # typed name is used.)
         user = getattr(request.state, "user", None)
         user_id = None
+        # A decision made on a Finding page returns to that page; anything else goes to the queue.
+        home = back if back.startswith("/findings/") and auth_login.safe_redirect_target(back) == back else "/queue"
         if user:
             analyst, user_id = user["username"], user["user_id"]
         try:
             services.record_decision(component_id, cve_id, action, reason, analyst, db_path,
                                      user_id=user_id)
         except ValueError as exc:
-            return RedirectResponse("/queue?error=" + quote(str(exc)[:200]), status_code=303)
-        response = RedirectResponse("/queue", status_code=303)
+            return RedirectResponse(home + "?error=" + quote(str(exc)[:200]), status_code=303)
+        response = RedirectResponse(home, status_code=303)
         if not user:
             response.set_cookie("analyst", analyst.strip()[:80], httponly=True, samesite="lax")
         return response
