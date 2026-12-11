@@ -57,15 +57,15 @@ def validate_decision(component_id, cve_id, action, reason, analyst):
 
 
 def add_decision(conn, component_id, cve_id, action, reason, analyst,
-                 rank=None, score=None, now=None):
+                 rank=None, score=None, now=None, analyst_user_id=None):
     """Append one decision. The caller owns the transaction. Returns the new decision_id."""
     component_id, cve_id, action, reason, analyst = validate_decision(
         component_id, cve_id, action, reason, analyst)
     decided_at = now or datetime.now(timezone.utc).isoformat(timespec="seconds")
     cur = conn.execute(
         "INSERT INTO decisions (component_id, cve_id, action, reason, analyst_name, decided_at, "
-        "rank_at_decision, score_at_decision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (component_id, cve_id, action, reason, analyst, decided_at, rank, score),
+        "rank_at_decision, score_at_decision, analyst_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (component_id, cve_id, action, reason, analyst, decided_at, rank, score, analyst_user_id),
     )
     return cur.lastrowid
 

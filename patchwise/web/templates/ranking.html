@@ -27,7 +27,7 @@
       <th>#</th><th>Score</th><th>Match</th><th>Asset</th><th>Software</th><th>CVE</th>
       <th title="points from CVSS">CVSS</th><th title="points from EPSS">EPSS</th>
       <th title="points from KEV">KEV</th><th title="points from asset criticality">Crit.</th>
-      <th title="points from asset exposure">Exp.</th><th>CVSS-only #</th>
+      <th title="points from asset exposure">Exp.</th><th>CVSS-only #</th><th>Why?</th>
     </tr></thead>
     <tbody>
     {% for r in ranked %}
@@ -39,7 +39,7 @@
         <td><a href="/assets/{{ r.asset_id }}">{{ r.hostname }}</a>
             <div class="small text-muted">{{ r.criticality }}, {{ r.exposure }}</div></td>
         <td>{{ r.component }} {{ r.component_version or "(version unknown)" }}</td>
-        <td>{{ r.cve_id }}</td>
+        <td><a href="/findings/{{ r.match_id }}">{{ r.cve_id }}</a></td>
         {% for name in ['cvss', 'epss', 'kev', 'criticality', 'exposure'] %}
           {% set f = r.factors[name] %}
           <td>{% if f.unknown %}<span class="text-muted">unknown</span>{% else %}{{ "%.1f"|format(f.points) }}{% endif %}</td>
@@ -48,6 +48,16 @@
           {% if d > 0 %}<span class="text-success">&#9650;{{ d }}</span>
           {% elif d < 0 %}<span class="text-danger">&#9660;{{ -d }}</span>
           {% else %}<span class="text-muted">=</span>{% endif %}
+        </td>
+        <td style="min-width: 14rem;">
+          <details>
+            <summary class="small">Explain</summary>
+            <div class="small mt-1">{{ r.explanation.text }}</div>
+            <div class="small text-muted mt-1">
+              Source: {{ r.explanation.source }}{% if r.explanation.fallback_reason %} (fallback: {{ r.explanation.fallback_reason }}){% endif %}.
+              Describes the stored result; it does not calculate the score.
+            </div>
+          </details>
         </td>
       </tr>
     {% endfor %}

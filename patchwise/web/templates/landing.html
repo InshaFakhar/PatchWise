@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}PatchWise - AI-assisted vulnerability prioritization{% endblock %}
+{% block layout_class %}pw-layout no-side wide{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+<div class="pw-hero text-center">
+  <div class="pw-hero-logo"><i class="bi bi-shield-check"></i></div>
+  <h1 class="display-5 fw-bold mb-2">Patch<span>Wise</span></h1>
+  <p class="lead mb-1">Fix the right vulnerability first.</p>
+  <p class="mb-4 pw-hero-sub">An AI-assisted vulnerability management and prioritization system, with a human making the final call.</p>
+  {% if request.state.user %}
+    <a class="btn btn-light btn-lg px-4" href="/dashboard"><i class="bi bi-speedometer2 me-2"></i>Open dashboard</a>
+  {% else %}
+    <a class="btn btn-light btn-lg px-4" href="/login"><i class="bi bi-box-arrow-in-right me-2"></i>Log in</a>
+  {% endif %}
+</div>
+
+<h2 class="h5 mt-5 mb-3 text-center">How PatchWise works</h2>
+<div class="row g-3 text-center">
+  {% for icon, title, text in [
+      ('bi-upload', '1. Import', 'Asset inventory (CSV) and software lists (CycloneDX SBOM), plus public NVD, CISA KEV and EPSS data.'),
+      ('bi-bug', '2. Match', 'Software and versions are compared with affected products. Each match is labelled confirmed, probable, uncertain or insufficient data.'),
+      ('bi-sort-numeric-down', '3. Rank', 'A fixed formula scores CVSS, EPSS, KEV, asset criticality and exposure. The same input always gives the same ranking.'),
+      ('bi-chat-left-text', '4. Explain', 'A validated explanation describes the computed score in plain words. It never calculates or changes a score.'),
+      ('bi-check2-square', '5. Decide', 'The analyst accepts, bumps or defers each finding. Every decision is kept in an audit history.'),
+      ('bi-download', '6. Export', 'Prioritized patch shortlists as CSV or Markdown.')] %}
+  <div class="col-md-6 col-lg-4">
+    <div class="pw-card">
+      <div class="pw-step-icon"><i class="bi {{ icon }}"></i></div>
+      <h3 class="h6 mb-1">{{ title }}</h3>
+      <p class="small text-muted mb-0">{{ text }}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<h2 class="h5 mt-5 mb-3 text-center">Our principles</h2>
+<div class="row g-3">
+  {% for icon, title, text in [
+      ('bi-calculator', 'Deterministic ranking', 'Priority is calculated by rules that anyone can read and re-run. No AI is involved in scoring.'),
+      ('bi-robot', 'AI explains, never scores', 'The language model may only describe values already computed. A validator rejects any invented number.'),
+      ('bi-person-check', 'Human in the loop', 'The analyst has the last word, and each decision needs a written reason.'),
+      ('bi-question-circle', 'Uncertainty is shown', 'If a match is not certain, PatchWise says so instead of guessing.')] %}
+  <div class="col-md-6">
+    <div class="pw-card d-flex gap-3">
+      <div class="pw-step-icon flex-shrink-0"><i class="bi {{ icon }}"></i></div>
+      <div><h3 class="h6 mb-1">{{ title }}</h3><p class="small text-muted mb-0">{{ text }}</p></div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="alert alert-secondary mt-4 mb-4 small">
+  <i class="bi bi-info-circle me-1"></i>
+  <strong>What PatchWise is not:</strong> it is not a vulnerability scanner. It does not scan networks or discover new
+  vulnerabilities. It prioritizes known, public vulnerabilities for the software you tell it about. Demonstration data is synthetic or public.
+</div>
+
+<div class="text-center small text-muted border-top pt-3">
+  <div><strong>Final Year Project</strong> &middot; Department of Computer Science, Faculty of Computing &amp; IT, University of Gujrat</div>
+  <div>Insha Fakhar &middot; Anza Imtiaz &middot; Rayyan Akram</div>
+  <div>Supervisor: Dr. Umar Shaoib &middot; MIT licence</div>
+</div>
+{% endblock %}

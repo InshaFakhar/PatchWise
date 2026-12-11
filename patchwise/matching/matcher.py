@@ -42,6 +42,7 @@ NAME_VENDOR = "name_vendor_exact"      # same name and same vendor
 NAME_ONLY = "name_only"                # same name, component has no vendor
 VENDOR_CONFLICT = "vendor_conflict"    # same name, DIFFERENT vendor
 FUZZY = "fuzzy"                        # names only partly agree (shared words)
+FUZZY_VENDOR = "fuzzy_vendor"          # names partly agree AND the vendor agrees
 
 NAME_TEXT = {
     CPE_EXACT: "the component's CPE equals the affected product",
@@ -49,6 +50,7 @@ NAME_TEXT = {
     NAME_ONLY: "name matches, but the component has no vendor to compare",
     VENDOR_CONFLICT: "name matches, but the vendor is different",
     FUZZY: "the name only partly matches the affected product",
+    FUZZY_VENDOR: "the name partly matches the affected product and the vendor agrees",
 }
 
 _RANGE_COLUMNS = (
@@ -66,6 +68,13 @@ def _norm(text):
 
 def _tokens(norm):
     return {t for t in norm.split("_") if t}
+
+
+def _vendor_agrees(vendor, row_vendor):
+    """Same vendor? A Maven group such as 'org.apache.commons' contains the NVD vendor 'apache'."""
+    if not vendor or not row_vendor:
+        return False
+    return vendor == row_vendor or row_vendor in _tokens(vendor)
 
 
 def _cpe_vendor_product(cpe):
@@ -93,13 +102,15 @@ def name_evidence(component, product_row):
     if name and name == row_product:
         if not vendor:
             return NAME_ONLY
-        return NAME_VENDOR if vendor == row_vendor else VENDOR_CONFLICT
+        return NAME_VENDOR if _vendor_agrees(vendor, row_vendor) else VENDOR_CONFLICT
 
+    # Partial match: every word of the NVD product must appear in the component name
+    # ('log4j-core' contains 'log4j'). The other way round is NOT accepted: 'express'
+    # (npm) is a word inside 'unity_express' (Cisco), which is a different product.
     a, b = _tokens(name), _tokens(row_product)
-    if a and b and (a <= b or b <= a):
-        smaller = a if len(a) <= len(b) else b
-        if sum(len(t) for t in smaller) >= 4:     # ignore tiny overlaps like 'ab'
-            return FUZZY
+    if a and b and b <= a:
+        if sum(len(t) for t in b) >= 4:           # ignore tiny overlaps like 'ab'
+            return FUZZY_VENDOR if _vendor_agrees(vendor, row_vendor) else FUZZY
     return None
 
 
