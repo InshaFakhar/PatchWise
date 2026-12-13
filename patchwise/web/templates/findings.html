@@ -2,41 +2,85 @@
 {% block title %}Findings - PatchWise{% endblock %}
 {% block content %}
 {% set badge = {'confirmed': 'success', 'probable': 'primary', 'uncertain': 'warning', 'insufficient_data': 'secondary'} %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
   <h1 class="h3 mb-0">Findings</h1>
   <form action="/matching/run" method="post">
-    <button class="btn btn-primary btn-sm" type="submit">Run matching</button>
+    <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-arrow-repeat me-1"></i>Run matching</button>
   </form>
 </div>
-
 <p class="text-muted">
-  Which installed software may be affected by which CVE, and how sure we are.
-  Sorted by certainty, <strong>not</strong> by priority (the ranking engine comes later).
+  Which installed software may be affected by which CVE, how sure we are, and where it stands in the
+  PatchWise priority order. Filters change only what you see, never a score.
 </p>
 
-<ul class="list-inline">
-  {% for status, n in counts.items() %}
-    <li class="list-inline-item">
-      <span class="badge bg-{{ badge[status] }}">{{ status.replace('_', ' ') }}: {{ n }}</span>
-    </li>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="badge text-decoration-none bg-dark" href="/findings">all: {{ v.total }}</a>
+  {% for status, n in v.counts.items() %}
+    <a class="badge text-decoration-none bg-{{ badge[status] }}{{ ' border border-2 border-dark' if v.status == status }}"
+       href="/findings?status={{ status }}">{{ status.replace('_', ' ') }}: {{ n }}</a>
   {% endfor %}
-</ul>
+</div>
 
-{% if not findings %}
+{% if v.total == 0 %}
   <div class="alert alert-info">
     No findings yet. Import an inventory, SBOMs and public data, then press <strong>Run matching</strong>.
   </div>
 {% else %}
+  <form method="get" action="/findings" class="pw-card mb-3 py-2">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label small mb-1" for="q">Search</label>
+        <input id="q" name="q" value="{{ v.q }}" class="form-control form-control-sm" placeholder="CVE, host or software" maxlength="100">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1" for="status">Match status</label>
+        <select id="status" name="status" class="form-select form-select-sm">
+          <option value="">All</option>
+          <option value="check" {{ 'selected' if v.status == 'check' }}>Needs analyst check</option>
+          {% for s in v.counts %}
+          <option value="{{ s }}" {{ 'selected' if v.status == s }}>{{ s.replace('_', ' ') }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1" for="kev">CISA KEV</label>
+        <select id="kev" name="kev" class="form-select form-select-sm">
+          <option value="">Any</option>
+          <option value="yes" {{ 'selected' if v.kev }}>Listed only</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1" for="sort">Sort by</label>
+        <select id="sort" name="sort" class="form-select form-select-sm">
+          {% for key, label in v.sort_choices %}
+          <option value="{{ key }}" {{ 'selected' if v.sort == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="mt-2 d-flex gap-2 align-items-center">
+      <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-funnel me-1"></i>Apply</button>
+      {% if v.filtered or v.sort != 'rank' %}<a class="btn btn-sm btn-outline-secondary" href="/findings">Clear</a>{% endif %}
+      <span class="small text-muted ms-auto">Showing {{ v.shown }} of {{ v.total }}</span>
+    </div>
+  </form>
+
+  {% if not v.rows %}
+    <div class="alert alert-warning">No findings match these filters. <a href="/findings">Clear the filters</a>.</div>
+  {% else %}
+  <div class="pw-card p-0">
   <div class="table-responsive">
-  <table class="table table-striped table-sm align-middle">
+  <table class="table table-hover table-sm align-middle mb-0">
     <thead><tr>
-      <th>Status</th><th>Asset</th><th>Software</th><th>CVE</th>
-      <th>CVSS</th><th>KEV</th><th>EPSS</th><th>Why</th>
+      <th>#</th><th>Score</th><th>Match</th><th>Asset</th><th>Software</th><th>CVE</th>
+      <th>CVSS</th><th>KEV</th><th>EPSS</th><th></th>
     </tr></thead>
     <tbody>
-    {% for f in findings %}
+    {% for f in v.rows %}
       <tr>
-        <td><span class="badge bg-{{ badge[f.status] }}">{{ f.status.replace('_', ' ') }}</span></td>
+        <td><strong>{{ f.rank }}</strong></td>
+        <td><strong>{{ "%.1f"|format(f.score) }}</strong></td>
+        <td><span class="badge bg-{{ badge[f.status] }}" title="{{ f.reason }}">{{ f.status.replace('_', ' ') }}</span></td>
         <td><a href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a>
             <div class="small text-muted">{{ f.criticality }}, {{ f.exposure }}</div></td>
         <td>{{ f.component }} {{ f.component_version or "(version unknown)" }}</td>
@@ -44,11 +88,13 @@
         <td>{{ f.cvss_score if f.cvss_score is not none else "unknown" }}</td>
         <td>{% if f.in_kev %}yes{% if f.known_ransomware_use == 'Known' %} (ransomware){% endif %}{% else %}no{% endif %}</td>
         <td>{{ "%.2f"|format(f.epss_score) if f.epss_score is not none else "n/a" }}</td>
-        <td class="small">{{ f.reason }}</td>
+        <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/findings/{{ f.match_id }}">Details</a></td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
+  </div>
+  {% endif %}
 {% endif %}
 {% endblock %}

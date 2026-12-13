@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - PatchWise{% endblock %}
+{% block content %}
+{% macro bars(items, colour) %}
+  {% for b in items %}
+  <div class="d-flex align-items-center mb-1 small">
+    <div class="text-truncate pe-2" style="width:42%" title="{{ b.label }}">{{ b.label }}</div>
+    <div class="flex-grow-1 bg-light rounded">
+      <svg width="100%" height="18" role="img" aria-label="{{ b.label }}: {{ b.value }}" style="display:block">
+        <rect x="0" y="0" width="{{ b.pct }}%" height="18" rx="3" fill="{{ colour }}"></rect>
+      </svg>
+    </div>
+    <div class="ps-2 text-end fw-semibold" style="width:3.2rem">{{ b.value }}</div>
+  </div>
+  {% endfor %}
+{% endmacro %}
+{% macro donut(chart) %}
+  <div class="d-flex align-items-center gap-3 flex-wrap">
+    <svg viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="Donut chart, total {{ chart.total }}">
+      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="#eef1f6" stroke-width="5"></circle>
+      {% for s in chart.slices if s.value %}
+      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="{{ s.colour }}" stroke-width="5"
+              stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}">
+        <title>{{ s.label }}: {{ s.value }} ({{ s.pct }}%)</title>
+      </circle>
+      {% endfor %}
+      <text x="21" y="21.8" text-anchor="middle" font-size="7" font-weight="700" fill="#14213d">{{ chart.total }}</text>
+      <text x="21" y="27" text-anchor="middle" font-size="2.6" fill="#6b7488">total</text>
+    </svg>
+    <ul class="list-unstyled small mb-0">
+      {% for s in chart.slices %}
+      <li class="mb-1"><svg width="11" height="11" style="vertical-align:-1px"><rect width="11" height="11" rx="3" fill="{{ s.colour }}"></rect></svg>
+        {{ s.label }} <strong>{{ s.value }}</strong> <span class="text-muted">({{ s.pct }}%)</span></li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endmacro %}
+<div class="d-flex justify-content-between align-items-center mb-1">
+  <h1 class="h3 mb-0">Dashboard</h1>
+  <a class="btn btn-primary btn-sm" href="/queue"><i class="bi bi-check2-square me-1"></i>Open review queue</a>
+</div>
+<p class="text-muted">A summary of the stored data. Every number is a count or a score already stored;
+nothing here is estimated by an AI.</p>
+
+{% if not d.findings %}
+  <div class="alert alert-info">
+    <i class="bi bi-info-circle me-1"></i>No findings yet. Load assets and SBOMs, then open <a href="/findings">Findings</a> and press <strong>Run matching</strong>.
+  </div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  {% for label, value, icon, colour, link in [
+      ('Assets', d.assets, 'bi-hdd-network', 'kpi-blue', '/'),
+      ('Components', d.components, 'bi-box-seam', 'kpi-indigo', '/'),
+      ('Findings', d.findings, 'bi-bug', 'kpi-orange', '/findings'),
+      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', 'kpi-red', '/findings?kev=yes'),
+      ('Need analyst check', d.needs_check, 'bi-search', 'kpi-yellow', '/findings?status=check'),
+      ('Undecided', d.undecided, 'bi-hourglass-split', 'kpi-teal', '/queue')] %}
+  <div class="col-6 col-md-4 col-xxl-2">
+    <a class="pw-kpi text-decoration-none" href="{{ link }}">
+      <div class="icon {{ colour }}"><i class="bi {{ icon }}"></i></div>
+      <div><div class="num">{{ value }}</div><div class="lbl">{{ label }}</div></div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-4"><div class="pw-card"><h2>Findings by match status</h2>{{ donut(d.status_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card"><h2>Findings by score band</h2>{{ donut(d.band_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card"><h2>Analyst decisions</h2>{{ donut(d.decision_donut) }}</div></div>
+  <div class="col-lg-7"><div class="pw-card"><h2>Top 10 by PatchWise score</h2>{{ bars(d.top_bars, 'var(--pw-accent)') }}</div></div>
+  <div class="col-lg-5"><div class="pw-card"><h2>Findings per asset</h2>{{ bars(d.asset_bars, '#6c757d') }}</div></div>
+</div>
+{% endblock %}

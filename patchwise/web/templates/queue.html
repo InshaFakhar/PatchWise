@@ -13,6 +13,7 @@
   The PatchWise ranking with the analyst's decisions applied: <strong>bumped</strong> findings first,
   <strong>deferred</strong> findings last. A decision never changes the PatchWise score.
   Every decision needs a reason and is kept in the <a href="/audit">audit history</a>.
+  {% if request.state.user %}Decisions are recorded as <strong>{{ request.state.user.username }}</strong>.{% endif %}
 </p>
 
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
@@ -61,7 +62,9 @@
               <option value="defer">Defer</option>
             </select>
             <input name="reason" class="form-control form-control-sm" placeholder="Reason (required)" maxlength="500" required>
+            {% if not request.state.user %}
             <input name="analyst" class="form-control form-control-sm" placeholder="Your name" maxlength="80" value="{{ analyst }}" required>
+            {% endif %}
             <button class="btn btn-sm btn-primary" type="submit">Save</button>
           </form>
         </td>

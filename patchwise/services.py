@@ -11,6 +11,7 @@ from patchwise.db.connection import get_connection, init_db
 from patchwise.ingest.inventory import import_inventory
 from patchwise.ingest.sbom import import_sbom
 from patchwise.matching import matcher
+from patchwise.explain import adapter as explainer
 from patchwise.export import reports
 from patchwise.ranking import analysis, scoring
 from patchwise.review import decisions, queue as review_queue
@@ -131,6 +132,18 @@ def list_ranked(db_path=None, config=None):
     return ranked
 
 
+def list_ranked_explained(db_path=None, config=None, llm=None):
+    """list_ranked() plus an 'explanation' for each item: {"text", "source", "fallback_reason"}.
+
+    The explanation only DESCRIBES the stored rank/score/factors; it never changes them.
+    llm=None means the template explanation (always available, works offline).
+    """
+    ranked = list_ranked(db_path, config)
+    for item in ranked:
+        item["explanation"] = explainer.explain(item, llm=llm)
+    return ranked
+
+
 def weight_shares(config=None):
     """[('CVSS', 20.0), ('EPSS', 25.0), ...]: the weights as percentages, in display order."""
     shares = scoring.weight_shares(config)
@@ -143,9 +156,164 @@ def sensitivity_report(db_path=None, config=None):
     return analysis.sensitivity(list_findings(db_path), cfg)
 
 
+# ---------- findings page and finding detail page ----------
+
+FACTOR_COLOURS = {"cvss": "#6366f1", "epss": "#f97316", "kev": "#ef4444",
+                  "criticality": "#14b8a6", "exposure": "#3b82f6"}
+NEEDS_CHECK = ("probable", "uncertain", "insufficient_data")
+SORTS = {
+    "rank": ("PatchWise rank", lambda f: f["rank"]),
+    "cvss": ("CVSS (high first)", lambda f: (f["cvss_score"] is None, -(f["cvss_score"] or 0), f["rank"])),
+    "epss": ("EPSS (high first)", lambda f: (f["epss_score"] is None, -(f["epss_score"] or 0), f["rank"])),
+    "asset": ("Asset name", lambda f: (f["hostname"], f["rank"])),
+}
+
+
+def findings_view(db_path=None, status="", kev="", q="", sort="rank"):
+    """Findings with their PatchWise rank, filtered and sorted for the Findings page.
+
+    Filtering and sorting only change what is SHOWN. The rank and score of a finding
+    never change here (they come from the ranking engine).
+    status: one match status, or "check" (= probable, uncertain or insufficient data).
+    kev:    "yes" shows only findings listed in CISA KEV.
+    q:      text searched in CVE, hostname and software name.
+    """
+    everything = list_ranked(db_path)
+    counts = count_by_status(everything)
+    status = status if status in matcher.STATUS_ORDER or status == "check" else ""
+    kev = "yes" if kev == "yes" else ""
+    sort = sort if sort in SORTS else "rank"
+    q = (q or "").strip()[:100]
+
+    rows = everything
+    if status == "check":
+        rows = [f for f in rows if f["status"] in NEEDS_CHECK]
+    elif status:
+        rows = [f for f in rows if f["status"] == status]
+    if kev:
+        rows = [f for f in rows if f["in_kev"]]
+    if q:
+        needle = q.lower()
+        rows = [f for f in rows if needle in f["cve_id"].lower() or needle in f["hostname"].lower()
+                or needle in f["component"].lower()]
+    rows = sorted(rows, key=SORTS[sort][1])
+    return {"rows": rows, "counts": counts, "total": len(everything), "shown": len(rows),
+            "status": status, "kev": kev, "q": q, "sort": sort,
+            "sort_choices": [(k, v[0]) for k, v in SORTS.items()],
+            "filtered": bool(status or kev or q)}
+
+
+def _raw_text(name, raw):
+    if name == "kev":
+        return "listed in CISA KEV" if raw else "not listed"
+    if raw is None:
+        return "unknown"
+    if name == "cvss":
+        return f"{raw:.1f} out of 10"
+    if name == "epss":
+        return f"{raw:.4f} (chance of exploitation in 30 days)"
+    return str(raw)
+
+
+def get_finding(match_id, db_path=None):
+    """Everything the Finding detail page shows, or None if there is no such finding."""
+    item = next((f for f in list_ranked_explained(db_path) if f["match_id"] == match_id), None)
+    if item is None:
+        return None
+    total = max(sum(v["weight"] for v in item["factors"].values()), 1e-9)
+    parts, x = [], 0.0
+    for name in scoring.FACTORS:
+        v = item["factors"][name]
+        width = v["points"] / total * 100
+        parts.append({"name": name, "label": scoring.FACTOR_LABELS[name],
+                      "raw": _raw_text(name, v["raw"]), "unknown": v["unknown"],
+                      "points": v["points"], "max_points": v["weight"],
+                      "colour": FACTOR_COLOURS[name],
+                      "x": round(x, 2), "width": round(width, 2)})
+        x += width
+    biggest = max((p for p in parts if not p["unknown"]), key=lambda p: p["points"], default=None)
+    conn = get_connection(db_path)
+    try:
+        latest = decisions.latest_decisions(conn).get((item["component_id"], item["cve_id"]))
+    finally:
+        conn.close()
+    history = [d for d in list_audit(db_path)
+               if d["component_id"] == item["component_id"] and d["cve_id"] == item["cve_id"]]
+    return {"f": item, "parts": parts, "biggest": biggest, "decision": latest, "history": history,
+            "needs_check": item["status"] in NEEDS_CHECK}
+
+
+# ---------- dashboard ----------
+
+def _bars(pairs, top=None):
+    """[(label, value), ...] -> [{'label', 'value', 'pct'}] where pct is the bar width (0-100)."""
+    biggest = max((v for _, v in pairs), default=0)
+    return [{"label": label, "value": value, "pct": round(100 * value / biggest) if biggest else 0}
+            for label, value in (pairs[:top] if top else pairs)]
+
+
+STATUS_COLOURS = ["#1f9d6b", "#3b82f6", "#f59e0b", "#94a3b8"]      # confirmed, probable, uncertain, insufficient
+BAND_COLOURS = ["#dc2626", "#f97316", "#eab308", "#60a5fa"]        # 90-100, 70-89, 50-69, below 50
+DECISION_COLOURS = ["#1f9d6b", "#f97316", "#94a3b8", "#cbd5e1"]    # accept, bump, defer, undecided
+
+
+def _donut(bars, colours):
+    """Turn [{'label','value'}] into donut-chart slices.
+
+    The SVG circle has radius 15.9155, so its circumference is exactly 100. A slice
+    therefore needs only its percentage (dash) and where it starts (offset); the browser
+    draws it. Plain arithmetic, no chart library.
+    """
+    total = sum(b["value"] for b in bars)
+    slices, used = [], 0.0
+    for b, colour in zip(bars, colours):
+        pct = 100 * b["value"] / total if total else 0
+        slices.append({"label": b["label"], "value": b["value"], "pct": round(pct, 1), "colour": colour,
+                       "dash": round(pct, 3), "gap": round(100 - pct, 3), "offset": round(25 - used, 3)})
+        used += pct
+    return {"total": total, "slices": slices}
+
+
+def dashboard_summary(db_path=None):
+    """Numbers for the dashboard page. Only counts what is stored; nothing is estimated."""
+    assets = list_assets(db_path)
+    ranked = list_ranked(db_path)
+    queue = list_queue(db_path)
+    statuses = count_by_status(ranked)
+    per_asset = {}
+    for f in ranked:
+        per_asset[f["hostname"]] = per_asset.get(f["hostname"], 0) + 1
+    bands = {"90-100": 0, "70-89": 0, "50-69": 0, "below 50": 0}
+    for f in ranked:
+        key = ("90-100" if f["score"] >= 90 else "70-89" if f["score"] >= 70
+               else "50-69" if f["score"] >= 50 else "below 50")
+        bands[key] += 1
+    counts = review_queue.queue_counts(queue)
+    status_bars = _bars([(k.replace("_", " "), v) for k, v in statuses.items()])
+    band_bars = _bars(list(bands.items()))
+    decision_bars = _bars([("accept", counts["accept"]), ("bump", counts["bump"]),
+                           ("defer", counts["defer"]), ("undecided", counts["undecided"])])
+    return {
+        "status_donut": _donut(status_bars, STATUS_COLOURS),
+        "band_donut": _donut(band_bars, BAND_COLOURS),
+        "decision_donut": _donut(decision_bars, DECISION_COLOURS),
+        "assets": len(assets),
+        "components": sum(a["component_count"] for a in assets),
+        "findings": len(ranked),
+        "in_kev": sum(1 for f in ranked if f["in_kev"]),
+        "needs_check": statuses["probable"] + statuses["uncertain"] + statuses["insufficient_data"],
+        "undecided": counts["undecided"],
+        "status_bars": status_bars,
+        "top_bars": _bars([(f"{f['cve_id']} / {f['component']} @ {f['hostname']}", round(f["score"], 1)) for f in ranked], top=10),
+        "asset_bars": _bars(sorted(per_asset.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "band_bars": band_bars,
+        "decision_bars": decision_bars,
+    }
+
+
 # ---------- review (Accept / Bump / Defer), audit, export ----------
 
-def record_decision(component_id, cve_id, action, reason, analyst, db_path=None):
+def record_decision(component_id, cve_id, action, reason, analyst, db_path=None, user_id=None):
     """Save one analyst decision. Raises ValueError with a clear message if it is not valid."""
     cid, cve_id, action, reason, analyst = decisions.validate_decision(
         component_id, cve_id, action, reason, analyst)
@@ -158,7 +326,7 @@ def record_decision(component_id, cve_id, action, reason, analyst, db_path=None)
         with conn:
             decision_id = decisions.add_decision(
                 conn, cid, cve_id, action, reason, analyst,
-                rank=finding["rank"], score=finding["score"])
+                rank=finding["rank"], score=finding["score"], analyst_user_id=user_id)
     finally:
         conn.close()
     return decision_id
