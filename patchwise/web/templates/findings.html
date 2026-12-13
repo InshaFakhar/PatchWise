@@ -1,100 +1,167 @@
 {% extends "base.html" %}
+{% from "_macros.html" import priority, match, review, cvss, epss, kev, score, empty %}
 {% block title %}Findings - PatchWise{% endblock %}
+{% block crumb %}Findings{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
+{# Builds a /findings link that keeps the current filters. drop = a filter to remove. #}
+{% macro link(v, drop='', page=1, base='/findings') -%}
+{{ base }}?{% for k, val in v.active.items() if k != drop %}{{ k }}={{ val|urlencode }}&amp;{% endfor %}{% if v.sort != 'rank' %}sort={{ v.sort }}&amp;{% endif %}{% if page > 1 %}page={{ page }}{% endif %}
+{%- endmacro %}
 {% block content %}
-{% set badge = {'confirmed': 'success', 'probable': 'primary', 'uncertain': 'warning', 'insufficient_data': 'secondary'} %}
-<div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
-  <h1 class="h3 mb-0">Findings</h1>
-  <form action="/matching/run" method="post">
-    <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-arrow-repeat me-1"></i>Run matching</button>
-  </form>
-</div>
-<p class="text-muted">
-  Which installed software may be affected by which CVE, how sure we are, and where it stands in the
-  PatchWise priority order. Filters change only what you see, never a score.
-</p>
-
-<div class="d-flex flex-wrap gap-2 mb-3">
-  <a class="badge text-decoration-none bg-dark" href="/findings">all: {{ v.total }}</a>
-  {% for status, n in v.counts.items() %}
-    <a class="badge text-decoration-none bg-{{ badge[status] }}{{ ' border border-2 border-dark' if v.status == status }}"
-       href="/findings?status={{ status }}">{{ status.replace('_', ' ') }}: {{ n }}</a>
-  {% endfor %}
+{% set can_write = (not request.state.user) or request.state.user.role == 'analyst' %}
+<div class="pw-head">
+  <div>
+    <h1>Findings</h1>
+    <p>Which installed software may be affected by which CVE, how sure the match is, and where it stands in the PatchWise priority order.
+       Filters and sorting change only what you see, never a score.</p>
+  </div>
+  <div class="d-flex gap-2 no-print">
+    {% if v.total %}<a class="btn btn-outline-secondary btn-sm" href="{{ link(v, base='/export/findings.csv') }}"><i class="bi bi-download me-1"></i>Export {{ 'filtered ' if v.filtered }}CSV</a>{% endif %}
+    <form action="/matching/run" method="post" class="m-0">
+      <button class="btn btn-primary btn-sm" type="submit" {% if not can_write %}disabled title="Viewers have read-only access"{% endif %}><i class="bi bi-arrow-repeat me-1"></i>Run matching</button>
+    </form>
+  </div>
 </div>
 
 {% if v.total == 0 %}
-  <div class="alert alert-info">
-    No findings yet. Import an inventory, SBOMs and public data, then press <strong>Run matching</strong>.
+  <div class="pw-card">
+    {{ empty('bi-inbox', 'No findings yet', 'Import an inventory, SBOMs and public data, then press Run matching. Matching compares your installed software with known CVEs; it does not scan anything.') }}
+    <div class="text-center pb-3"><a class="btn btn-outline-secondary btn-sm" href="/upload">Import data</a></div>
   </div>
 {% else %}
-  <form method="get" action="/findings" class="pw-card mb-3 py-2">
-    <div class="row g-2 align-items-end">
-      <div class="col-md-4">
-        <label class="form-label small mb-1" for="q">Search</label>
-        <input id="q" name="q" value="{{ v.q }}" class="form-control form-control-sm" placeholder="CVE, host or software" maxlength="100">
-      </div>
-      <div class="col-md-3">
-        <label class="form-label small mb-1" for="status">Match status</label>
-        <select id="status" name="status" class="form-select form-select-sm">
-          <option value="">All</option>
-          <option value="check" {{ 'selected' if v.status == 'check' }}>Needs analyst check</option>
-          {% for s in v.counts %}
-          <option value="{{ s }}" {{ 'selected' if v.status == s }}>{{ s.replace('_', ' ') }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-md-2">
-        <label class="form-label small mb-1" for="kev">CISA KEV</label>
-        <select id="kev" name="kev" class="form-select form-select-sm">
-          <option value="">Any</option>
-          <option value="yes" {{ 'selected' if v.kev }}>Listed only</option>
-        </select>
-      </div>
-      <div class="col-md-3">
-        <label class="form-label small mb-1" for="sort">Sort by</label>
-        <select id="sort" name="sort" class="form-select form-select-sm">
-          {% for key, label in v.sort_choices %}
-          <option value="{{ key }}" {{ 'selected' if v.sort == key }}>{{ label }}</option>
-          {% endfor %}
-        </select>
-      </div>
-    </div>
-    <div class="mt-2 d-flex gap-2 align-items-center">
-      <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-funnel me-1"></i>Apply</button>
-      {% if v.filtered or v.sort != 'rank' %}<a class="btn btn-sm btn-outline-secondary" href="/findings">Clear</a>{% endif %}
-      <span class="small text-muted ms-auto">Showing {{ v.shown }} of {{ v.total }}</span>
-    </div>
-  </form>
 
-  {% if not v.rows %}
-    <div class="alert alert-warning">No findings match these filters. <a href="/findings">Clear the filters</a>.</div>
-  {% else %}
-  <div class="pw-card p-0">
-  <div class="table-responsive">
-  <table class="table table-hover table-sm align-middle mb-0">
+<div class="row g-3 mb-3">
+  <div class="col-6 col-xl">
+    <a class="pw-stat acc-slate {{ 'active' if not v.priority and not v.filtered }}" href="/findings"><div class="lbl">All findings</div><div class="num">{{ v.total }}</div><div class="sub">{{ v.kev_count }} in CISA KEV</div></a>
+  </div>
+  {% for p, lbl in [('critical','Critical'),('high','High'),('medium','Medium'),('low','Low')] %}
+  <div class="col-6 col-xl">
+    <a class="pw-stat acc-{{ p }} {{ 'active' if v.priority == p }}" href="/findings?priority={{ p }}"><div class="lbl">{{ lbl }}</div><div class="num">{{ v.priority_counts[p] }}</div>
+      <div class="sub">{{ {'critical':'score 90-100','high':'score 70-89','medium':'score 50-69','low':'score below 50'}[p] }}</div></a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <span class="small text-muted me-1">Match confidence:</span>
+  <a class="pw-pill r-undecided text-decoration-none" href="/findings">all: {{ v.total }}</a>
+  {% set mcls = {'confirmed': 'm-confirmed', 'probable': 'm-probable', 'uncertain': 'm-uncertain', 'insufficient_data': 'm-insufficient'} %}
+  {% for status, n in v.counts.items() %}<a class="pw-pill {{ mcls[status] }} text-decoration-none" href="/findings?status={{ status }}" style="{{ 'outline:2px solid #2f5bea' if v.status == status }}">{{ status.replace('_', ' ') }}: {{ n }}</a>{% endfor %}
+  <a class="pw-pill m-uncertain text-decoration-none" href="/findings?status=check">needs check: {{ v.counts.probable + v.counts.uncertain + v.counts.insufficient_data }}</a>
+</div>
+
+<form method="get" action="/findings" class="pw-card mb-3" data-autosubmit>
+  <div class="pw-filters">
+    <div style="grid-column: span 2">
+      <label for="q">Search</label>
+      <input id="q" name="q" value="{{ v.q }}" class="form-control form-control-sm" placeholder="CVE, asset or software" maxlength="100">
+    </div>
+    <div><label for="cve">CVE ID</label><input id="cve" name="cve" value="{{ v.cve }}" class="form-control form-control-sm" placeholder="CVE-2099-" maxlength="40"></div>
+    <div>
+      <label for="priority">Priority</label>
+      <select id="priority" name="priority" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for p, lbl in [('critical','Critical'),('high','High'),('medium','Medium'),('low','Low')] %}<option value="{{ p }}" {{ 'selected' if v.priority == p }}>{{ lbl }} ({{ v.priority_counts[p] }})</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="severity">CVSS severity</label>
+      <select id="severity" name="severity" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for s in ['critical','high','medium','low','unknown'] %}<option value="{{ s }}" {{ 'selected' if v.severity == s }}>{{ s|capitalize }} ({{ v.severity_counts[s] }})</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="status">Match confidence</label>
+      <select id="status" name="status" class="form-select form-select-sm">
+        <option value="">All</option>
+        <option value="check" {{ 'selected' if v.status == 'check' }}>Needs analyst check</option>
+        {% for s, n in v.counts.items() %}<option value="{{ s }}" {{ 'selected' if v.status == s }}>{{ s.replace('_', ' ') }} ({{ n }})</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="review">Review status</label>
+      <select id="review" name="review" class="form-select form-select-sm">
+        <option value="">All</option>
+        {% for r, lbl in [('undecided','Undecided'),('accept','Accepted'),('bump','Bumped'),('defer','Deferred')] %}<option value="{{ r }}" {{ 'selected' if v.review == r }}>{{ lbl }} ({{ v.review_counts[r] }})</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="asset">Asset</label>
+      <select id="asset" name="asset" class="form-select form-select-sm">
+        <option value="">All assets</option>
+        {% for aid, host in v.asset_choices %}<option value="{{ aid }}" {{ 'selected' if v.asset == aid }}>{{ host }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="kev">CISA KEV</label>
+      <select id="kev" name="kev" class="form-select form-select-sm">
+        <option value="">Any</option><option value="yes" {{ 'selected' if v.kev }}>Listed only ({{ v.kev_count }})</option>
+      </select>
+    </div>
+    <div>
+      <label for="sort">Sort by</label>
+      <select id="sort" name="sort" class="form-select form-select-sm">
+        {% for key, label in v.sort_choices %}<option value="{{ key }}" {{ 'selected' if v.sort == key }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="mt-3 d-flex flex-wrap gap-2 align-items-center">
+    <button class="btn btn-sm btn-primary" type="submit"><i class="bi bi-funnel me-1"></i>Apply filters</button>
+    {% if v.filtered or v.sort != 'rank' %}<a class="btn btn-sm btn-outline-secondary" href="/findings">Clear all</a>{% endif %}
+    {% for k, val in v.active.items() %}
+      <span class="pw-chip">{{ k }}: {{ val }} <a href="{{ link(v, drop=k) }}" title="Remove this filter" aria-label="Remove filter {{ k }}"><i class="bi bi-x-lg"></i></a></span>
+    {% endfor %}
+    <span class="small text-muted ms-auto">Showing {{ v.shown }} of {{ v.total }}</span>
+  </div>
+</form>
+
+{% if not v.rows %}
+  <div class="pw-card">{{ empty('bi-funnel', 'No findings match these filters', 'Try removing a filter.') }}
+    <div class="text-center pb-3"><a class="btn btn-outline-secondary btn-sm" href="/findings">Clear the filters</a></div></div>
+{% else %}
+<div class="pw-card flush">
+  <div class="pw-scroll"><table class="pw-table">
     <thead><tr>
-      <th>#</th><th>Score</th><th>Match</th><th>Asset</th><th>Software</th><th>CVE</th>
-      <th>CVSS</th><th>KEV</th><th>EPSS</th><th></th>
+      <th>#</th><th>Priority</th><th>Score</th><th>CVE</th><th>Affected asset</th><th>Software</th>
+      <th>CVSS</th><th>EPSS</th><th>KEV</th><th>Match</th><th>Review</th><th></th>
     </tr></thead>
     <tbody>
-    {% for f in v.rows %}
+    {% for f in v.page_rows %}
       <tr>
-        <td><strong>{{ f.rank }}</strong></td>
-        <td><strong>{{ "%.1f"|format(f.score) }}</strong></td>
-        <td><span class="badge bg-{{ badge[f.status] }}" title="{{ f.reason }}">{{ f.status.replace('_', ' ') }}</span></td>
-        <td><a href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a>
-            <div class="small text-muted">{{ f.criticality }}, {{ f.exposure }}</div></td>
-        <td>{{ f.component }} {{ f.component_version or "(version unknown)" }}</td>
-        <td>{{ f.cve_id }}</td>
-        <td>{{ f.cvss_score if f.cvss_score is not none else "unknown" }}</td>
-        <td>{% if f.in_kev %}yes{% if f.known_ransomware_use == 'Known' %} (ransomware){% endif %}{% else %}no{% endif %}</td>
-        <td>{{ "%.2f"|format(f.epss_score) if f.epss_score is not none else "n/a" }}</td>
-        <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/findings/{{ f.match_id }}">Details</a></td>
+        <td class="rank">{{ f.rank }}</td>
+        <td>{{ priority(f.priority) }}</td>
+        <td>{{ score(f.score, f.priority) }}</td>
+        <td class="cve"><a href="/findings/{{ f.match_id }}" style="color:inherit">{{ f.cve_id }}</a></td>
+        <td><a class="host" href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a><div class="sub">{{ f.criticality }} &middot; {{ f.exposure }}</div></td>
+        <td>{{ f.component }} <span class="text-muted">{{ f.component_version or "(version unknown)" }}</span></td>
+        <td>{{ cvss(f.cvss_score) }}</td>
+        <td>{{ epss(f.epss_score) }}</td>
+        <td>{{ kev(f.in_kev, f.known_ransomware_use) }}</td>
+        <td>{{ match(f.status, f.reason) }}</td>
+        <td>{{ review(f.review) }}</td>
+        <td class="text-end"><a class="btn btn-outline-primary btn-sm py-0" href="/findings/{{ f.match_id }}">Details</a></td>
       </tr>
     {% endfor %}
     </tbody>
-  </table>
-  </div>
+  </table></div>
+  {% if v.pages > 1 %}
+  <div class="d-flex justify-content-between align-items-center p-3 border-top no-print">
+    <span class="small text-muted">Page {{ v.page }} of {{ v.pages }}</span>
+    <div class="d-flex gap-1">
+      {% if v.page > 1 %}<a class="btn btn-sm btn-outline-secondary" href="{{ link(v, page=v.page - 1) }}">Previous</a>{% endif %}
+      {% for n in range(1, v.pages + 1) %}<a class="btn btn-sm pw-page-link {{ 'btn-primary' if n == v.page else 'btn-outline-secondary' }}" href="{{ link(v, page=n) }}">{{ n }}</a>{% endfor %}
+      {% if v.page < v.pages %}<a class="btn btn-sm btn-outline-secondary" href="{{ link(v, page=v.page + 1) }}">Next</a>{% endif %}
+    </div>
   </div>
   {% endif %}
+</div>
+
+<div class="pw-note mt-3">
+  Priority is a display band of the PatchWise score (Critical 90-100, High 70-89, Medium 50-69, Low below 50; our own initial cut-offs).
+  CVSS severity is the standard rating of the CVSS base score. <b>Match confidence</b> says how sure PatchWise is that the CVE applies to the installed software.
+</div>
+{% endif %}
+
 {% endif %}
 {% endblock %}

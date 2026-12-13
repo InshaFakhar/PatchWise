@@ -1,75 +1,117 @@
 {% extends "base.html" %}
+{% from "_macros.html" import priority, match, review, cvss, kev, score, empty, bars, donut %}
 {% block title %}Dashboard - PatchWise{% endblock %}
+{% block crumb %}Dashboard{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-{% macro bars(items, colour) %}
-  {% for b in items %}
-  <div class="d-flex align-items-center mb-1 small">
-    <div class="text-truncate pe-2" style="width:42%" title="{{ b.label }}">{{ b.label }}</div>
-    <div class="flex-grow-1 bg-light rounded">
-      <svg width="100%" height="18" role="img" aria-label="{{ b.label }}: {{ b.value }}" style="display:block">
-        <rect x="0" y="0" width="{{ b.pct }}%" height="18" rx="3" fill="{{ colour }}"></rect>
-      </svg>
-    </div>
-    <div class="ps-2 text-end fw-semibold" style="width:3.2rem">{{ b.value }}</div>
+<div class="pw-head">
+  <div>
+    <h1>Security overview</h1>
+    <p>Vulnerabilities matched to your software inventory, ordered by the PatchWise priority score. All numbers are counted from stored data.</p>
   </div>
-  {% endfor %}
-{% endmacro %}
-{% macro donut(chart) %}
-  <div class="d-flex align-items-center gap-3 flex-wrap">
-    <svg viewBox="0 0 42 42" width="150" height="150" role="img" aria-label="Donut chart, total {{ chart.total }}">
-      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="#eef1f6" stroke-width="5"></circle>
-      {% for s in chart.slices if s.value %}
-      <circle cx="21" cy="21" r="15.9155" fill="none" stroke="{{ s.colour }}" stroke-width="5"
-              stroke-dasharray="{{ s.dash }} {{ s.gap }}" stroke-dashoffset="{{ s.offset }}">
-        <title>{{ s.label }}: {{ s.value }} ({{ s.pct }}%)</title>
-      </circle>
-      {% endfor %}
-      <text x="21" y="21.8" text-anchor="middle" font-size="7" font-weight="700" fill="#14213d">{{ chart.total }}</text>
-      <text x="21" y="27" text-anchor="middle" font-size="2.6" fill="#6b7488">total</text>
-    </svg>
-    <ul class="list-unstyled small mb-0">
-      {% for s in chart.slices %}
-      <li class="mb-1"><svg width="11" height="11" style="vertical-align:-1px"><rect width="11" height="11" rx="3" fill="{{ s.colour }}"></rect></svg>
-        {{ s.label }} <strong>{{ s.value }}</strong> <span class="text-muted">({{ s.pct }}%)</span></li>
-      {% endfor %}
-    </ul>
+  <div class="d-flex gap-2 no-print">
+    <a class="btn btn-outline-secondary btn-sm" href="/reports"><i class="bi bi-file-earmark-bar-graph me-1"></i>Reports</a>
+    <a class="btn btn-primary btn-sm" href="/findings"><i class="bi bi-bug me-1"></i>Open findings</a>
   </div>
-{% endmacro %}
-<div class="d-flex justify-content-between align-items-center mb-1">
-  <h1 class="h3 mb-0">Dashboard</h1>
-  <a class="btn btn-primary btn-sm" href="/queue"><i class="bi bi-check2-square me-1"></i>Open review queue</a>
 </div>
-<p class="text-muted">A summary of the stored data. Every number is a count or a score already stored;
-nothing here is estimated by an AI.</p>
 
-{% if not d.findings %}
-  <div class="alert alert-info">
-    <i class="bi bi-info-circle me-1"></i>No findings yet. Load assets and SBOMs, then open <a href="/findings">Findings</a> and press <strong>Run matching</strong>.
+{% if d.findings == 0 %}
+  <div class="pw-card mb-3">
+    {{ empty('bi-inbox', 'No findings yet', 'Load assets and SBOMs, then open Findings and press Run matching. (You can also import data first.)') }}
+    <div class="text-center pb-3"><a class="btn btn-primary btn-sm" href="/upload">Import data</a> <a class="btn btn-outline-secondary btn-sm" href="/findings">Go to Findings</a></div>
   </div>
 {% endif %}
 
-<div class="row g-3 mb-4">
-  {% for label, value, icon, colour, link in [
-      ('Assets', d.assets, 'bi-hdd-network', 'kpi-blue', '/'),
-      ('Components', d.components, 'bi-box-seam', 'kpi-indigo', '/'),
-      ('Findings', d.findings, 'bi-bug', 'kpi-orange', '/findings'),
-      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', 'kpi-red', '/findings?kev=yes'),
-      ('Need analyst check', d.needs_check, 'bi-search', 'kpi-yellow', '/findings?status=check'),
-      ('Undecided', d.undecided, 'bi-hourglass-split', 'kpi-teal', '/queue')] %}
-  <div class="col-6 col-md-4 col-xxl-2">
-    <a class="pw-kpi text-decoration-none" href="{{ link }}">
-      <div class="icon {{ colour }}"><i class="bi {{ icon }}"></i></div>
-      <div><div class="num">{{ value }}</div><div class="lbl">{{ label }}</div></div>
+<div class="row g-3 mb-3">
+  {% for p, lbl in [('critical','Critical'),('high','High'),('medium','Medium'),('low','Low')] %}
+  <div class="col-6 col-xl-3">
+    <a class="pw-stat acc-{{ p }}" href="/findings?priority={{ p }}">
+      <div class="lbl">{{ lbl }} priority</div>
+      <div class="num">{{ d.priority_counts[p] }}</div>
+      <div class="sub">{{ {'critical':'score 90 to 100','high':'score 70 to 89','medium':'score 50 to 69','low':'score below 50'}[p] }}</div>
     </a>
   </div>
   {% endfor %}
 </div>
 
+<div class="row g-3 mb-3">
+  {% for label, value, icon, acc, link in [
+      ('Assets', d.assets, 'bi-hdd-network', 'acc-blue', '/'),
+      ('Components', d.components, 'bi-box-seam', 'acc-purple', '/'),
+      ('Findings', d.findings, 'bi-bug', 'acc-slate', '/findings'),
+      ('In CISA KEV', d.in_kev, 'bi-exclamation-octagon', 'acc-red', '/findings?kev=yes'),
+      ('Need analyst check', d.needs_check, 'bi-search', 'acc-medium', '/findings?status=check'),
+      ('Undecided', d.undecided, 'bi-hourglass-split', 'acc-teal', '/queue')] %}
+  <div class="col-6 col-md-4 col-xl-2">
+    <a class="pw-stat {{ acc }}" href="{{ link }}">
+      <div class="lbl"><i class="bi {{ icon }}"></i>{{ label }}</div>
+      <div class="num" style="font-size:1.55rem">{{ value }}</div>
+    </a>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-4"><div class="pw-card h-100"><h2>Findings by match status</h2>{{ donut(d.status_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card h-100"><h2>Findings by score band</h2>{{ donut(d.band_donut) }}</div></div>
+  <div class="col-lg-4"><div class="pw-card h-100"><h2>Analyst decisions</h2>{{ donut(d.decision_donut) }}</div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="pw-card flush h-100">
+      <div class="pw-card-h"><h2>Needs attention: best-ranked findings without a decision</h2><a class="small" href="/queue">Review queue</a></div>
+      {% if d.attention %}
+      <div class="pw-scroll"><table class="pw-table">
+        <thead><tr><th>#</th><th>Priority</th><th>CVE</th><th>Asset</th><th>CVSS</th><th>KEV</th><th></th></tr></thead>
+        <tbody>
+        {% for f in d.attention %}
+          <tr>
+            <td class="rank">{{ f.rank }}</td>
+            <td>{{ priority(f.priority) }}</td>
+            <td class="cve">{{ f.cve_id }}<div class="sub">{{ f.component }} {{ f.component_version or "(version unknown)" }}</div></td>
+            <td><a class="host" href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a></td>
+            <td>{{ cvss(f.cvss_score) }}</td>
+            <td>{{ kev(f.in_kev, f.known_ransomware_use) }}</td>
+            <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/findings/{{ f.match_id }}">Review</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}
+        {{ empty('bi-check2-circle', 'Nothing waiting', 'Every finding has a decision, or there are no findings yet.') }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="pw-card h-100">
+      <h2>Public data sources</h2>
+      {% for s in d.data_sources %}
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div><span class="pw-sourcedot" style="background: {{ '#16a34a' if s.log and s.log.status == 'ok' else '#eab308' if s.log else '#94a3b8' }}"></span><b>{{ s.source }}</b>
+          <div class="sub text-muted" style="margin-left:1.05rem;font-size:.76rem">
+            {% if s.log %}{{ s.log.mode }} load, {{ s.log.fetched_at[:16].replace('T', ' ') }} UTC, {{ s.log.status }}{% else %}no load recorded{% endif %}</div></div>
+        <span class="text-muted">{{ s.records }} records</span>
+      </div>
+      {% endfor %}
+      <div class="pw-note mt-2">Loaded from saved snapshots or fetched from the public sources on the command line. PatchWise does not scan anything.</div>
+    </div>
+  </div>
+</div>
+
 <div class="row g-3">
-  <div class="col-lg-4"><div class="pw-card"><h2>Findings by match status</h2>{{ donut(d.status_donut) }}</div></div>
-  <div class="col-lg-4"><div class="pw-card"><h2>Findings by score band</h2>{{ donut(d.band_donut) }}</div></div>
-  <div class="col-lg-4"><div class="pw-card"><h2>Analyst decisions</h2>{{ donut(d.decision_donut) }}</div></div>
-  <div class="col-lg-7"><div class="pw-card"><h2>Top 10 by PatchWise score</h2>{{ bars(d.top_bars, 'var(--pw-accent)') }}</div></div>
-  <div class="col-lg-5"><div class="pw-card"><h2>Findings per asset</h2>{{ bars(d.asset_bars, '#6c757d') }}</div></div>
+  <div class="col-lg-7"><div class="pw-card h-100"><h2>Top 10 by PatchWise score</h2>{{ bars(d.top_bars, '#2f5bea') }}</div></div>
+  <div class="col-lg-5"><div class="pw-card h-100"><h2>Findings per asset</h2>{{ bars(d.asset_bars, '#64748b') }}</div></div>
+</div>
+
+<div class="pw-card mt-3">
+  <div class="d-flex justify-content-between"><h2>Recent analyst decisions</h2><a class="small" href="/audit">Full audit history</a></div>
+  {% if d.recent_decisions %}
+  <ul class="pw-timeline">
+    {% for h in d.recent_decisions %}
+    <li>{{ review(h.action) }} <b>{{ h.cve_id }}</b> on {{ h.hostname }} <span class="text-muted">by {{ h.analyst_name }}, {{ h.decided_at[:16].replace('T', ' ') }} UTC</span><div class="sub text-muted">{{ h.reason }}</div></li>
+    {% endfor %}
+  </ul>
+  {% else %}<div class="text-muted">No decisions yet.</div>{% endif %}
 </div>
 {% endblock %}

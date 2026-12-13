@@ -1,30 +1,70 @@
 {% extends "base.html" %}
-{% block title %}Upload - PatchWise{% endblock %}
+{% block title %}Import data - PatchWise{% endblock %}
+{% block crumb %}Import data{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-<h1 class="h3">Upload</h1>
+{% set can_write = (not request.state.user) or request.state.user.role == 'analyst' %}
+<div class="pw-head">
+  <div>
+    <h1>Import data</h1>
+    <p>Load the synthetic asset inventory (CSV) and software bills of materials (CycloneDX JSON). Every row is checked, and rejected rows are listed with the reason.
+       Files are limited to 1 MB.</p>
+  </div>
+</div>
+{% if not can_write %}<div class="alert alert-info">Your role is read-only (viewer), so uploads are disabled.</div>{% endif %}
 
-<div class="card mb-4"><div class="card-body">
-  <h2 class="h5">1. Asset inventory (CSV)</h2>
-  <form action="/upload/inventory" method="post" enctype="multipart/form-data">
-    <input class="form-control mb-2" type="file" name="file" accept=".csv" required>
-    <button class="btn btn-primary" type="submit">Import inventory</button>
-  </form>
-</div></div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="pw-card h-100">
+      <h2>1. Asset inventory (CSV)</h2>
+      <form action="/upload/inventory" method="post" enctype="multipart/form-data">
+        <input class="form-control form-control-sm mb-2" type="file" name="file" accept=".csv,text/csv" required {% if not can_write %}disabled{% endif %}>
+        <button class="btn btn-primary btn-sm" type="submit" {% if not can_write %}disabled{% endif %}><i class="bi bi-upload me-1"></i>Upload inventory</button>
+      </form>
+      <div class="pw-note mt-3">
+        Required columns: <code>asset_id, hostname, asset_type, criticality, exposure, environment</code><br>
+        criticality: Low, Medium, High, Critical &middot; exposure: Internal, DMZ, Internet-facing &middot; environment: prod, staging, dev.
+        An asset ID that already exists is updated.
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="pw-card h-100">
+      <h2>2. SBOM for one asset (CycloneDX JSON)</h2>
+      <form action="/upload/sbom" method="post" enctype="multipart/form-data">
+        <select class="form-select form-select-sm mb-2" name="asset_id" required {% if not can_write %}disabled{% endif %}>
+          <option value="">Choose the asset this SBOM belongs to</option>
+          {% for a in assets %}<option value="{{ a.asset_id }}">{{ a.hostname }} ({{ a.asset_id }})</option>{% endfor %}
+        </select>
+        <input class="form-control form-control-sm mb-2" type="file" name="file" accept=".json,application/json" required {% if not can_write %}disabled{% endif %}>
+        <button class="btn btn-primary btn-sm" type="submit" {% if not can_write %}disabled{% endif %}><i class="bi bi-upload me-1"></i>Upload SBOM</button>
+      </form>
+      <div class="pw-note mt-3">
+        The file must be a CycloneDX SBOM with a <code>components</code> list. Each component needs a name; version, vendor, PURL and CPE are optional.
+        {% if not assets %}<br><b>Import the asset inventory first.</b>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
 
-<div class="card mb-4"><div class="card-body">
-  <h2 class="h5">2. SBOM (CycloneDX JSON) for one asset</h2>
-  {% if not assets %}
-    <div class="alert alert-warning mb-0">Import an inventory first, then you can attach SBOMs to assets.</div>
-  {% else %}
-  <form action="/upload/sbom" method="post" enctype="multipart/form-data">
-    <select class="form-select mb-2" name="asset_id" required>
-      {% for a in assets %}
-        <option value="{{ a.asset_id }}">{{ a.asset_id }} - {{ a.hostname }}</option>
-      {% endfor %}
-    </select>
-    <input class="form-control mb-2" type="file" name="file" accept=".json" required>
-    <button class="btn btn-primary" type="submit">Import SBOM</button>
-  </form>
-  {% endif %}
-</div></div>
+<div class="pw-card mb-3">
+  <h2>3. Public vulnerability data (loaded on the command line)</h2>
+  <div class="row g-3">
+    {% for s in sources %}
+    <div class="col-md-4">
+      <div class="border rounded-3 p-3 h-100">
+        <div class="fw-semibold"><span class="pw-sourcedot" style="background: {{ '#16a34a' if s.log and s.log.status == 'ok' else '#eab308' if s.log else '#94a3b8' }}"></span>{{ s.source }}</div>
+        <div class="fs-4 fw-bold">{{ s.records }} <span class="fs-6 fw-normal text-muted">records</span></div>
+        <div class="small text-muted">{% if s.log %}Last load: {{ s.log.mode }}, {{ s.log.fetched_at[:16].replace('T', ' ') }} UTC, status {{ s.log.status }} ({{ s.log.records_loaded }} loaded, {{ s.log.records_rejected }} rejected){% else %}No load recorded yet.{% endif %}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="pw-note mt-3">NVD, CISA KEV and FIRST EPSS data are loaded from saved snapshots or fetched with the command-line tools (<code>python -m patchwise.ingest.fetch_public</code> and the loaders). This is not available in the browser.</div>
+</div>
+
+<div class="pw-card">
+  <h2>4. After importing</h2>
+  <a class="btn btn-outline-primary btn-sm" href="/findings">Go to Findings and run matching</a>
+</div>
 {% endblock %}
