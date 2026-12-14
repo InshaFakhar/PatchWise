@@ -72,7 +72,7 @@ def test_filter_chips_can_remove_a_filter(client):
 def test_findings_csv_download(client):
     r = client.get("/export/findings.csv?priority=critical")
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
-    assert r.text.splitlines()[0].startswith("patchwise_rank")
+    assert r.text.lstrip("\ufeff").splitlines()[0].startswith("patchwise_rank")
 
 
 def test_reports_page_has_summary_and_export_options(client):

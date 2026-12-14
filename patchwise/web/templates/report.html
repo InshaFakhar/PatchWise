@@ -5,7 +5,7 @@
 {% block content %}
 <div class="pw-head">
   <div><h1>{{ view.title }}</h1>
-    <p>{% if view.has_errors %}Some rows or entries were rejected. Accepted ones were still stored.{% else %}Everything was accepted.{% endif %}</p></div>
+    <p>{% if view.has_errors %}Some records were rejected. Accepted ones were still stored.{% else %}Everything was accepted.{% endif %}</p></div>
   <div class="d-flex gap-2"><a class="btn btn-outline-secondary btn-sm" href="/upload">Import more</a><a class="btn btn-primary btn-sm" href="/findings">Go to Findings</a></div>
 </div>
 {% if view.stats %}
