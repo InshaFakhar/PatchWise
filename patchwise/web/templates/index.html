@@ -1,28 +1,69 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty %}
 {% block title %}Assets - PatchWise{% endblock %}
+{% block crumb %}Assets{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-<h1 class="h3">Assets</h1>
+{% set crit_cls = {'Critical': 'pri-critical', 'High': 'pri-high', 'Medium': 'pri-medium', 'Low': 'pri-low'} %}
+<div class="pw-head">
+  <div>
+    <h1>Assets</h1>
+    <p>The synthetic asset inventory imported from CSV, with the software components imported from SBOMs. PatchWise only reads this inventory; it never scans a computer or a network.</p>
+  </div>
+  <a class="btn btn-primary btn-sm no-print" href="/upload"><i class="bi bi-upload me-1"></i>Import data</a>
+</div>
+
 {% if not assets %}
-  <div class="alert alert-info">No assets yet. Go to <a href="/upload">Upload</a> and import an inventory CSV.</div>
+  <div class="pw-card">{{ empty('bi-hdd-network', 'No assets yet', 'Import an asset inventory CSV on the Import data page.') }}
+    <div class="text-center pb-3"><a class="btn btn-primary btn-sm" href="/upload">Import data</a></div></div>
 {% else %}
-  <table class="table table-striped table-sm">
-    <thead><tr>
-      <th>ID</th><th>Hostname</th><th>Type</th><th>Criticality</th>
-      <th>Exposure</th><th>Environment</th><th>Components</th>
-    </tr></thead>
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3"><div class="pw-stat acc-blue"><div class="lbl">Assets</div><div class="num">{{ assets|length }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="pw-stat acc-purple"><div class="lbl">Components</div><div class="num">{{ assets|sum(attribute='component_count') }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="pw-stat acc-critical"><div class="lbl">Critical assets</div><div class="num">{{ assets|selectattr('criticality', 'equalto', 'Critical')|list|length }}</div></div></div>
+  <div class="col-6 col-lg-3"><div class="pw-stat acc-high"><div class="lbl">Internet-facing</div><div class="num">{{ assets|selectattr('exposure', 'equalto', 'Internet-facing')|list|length }}</div></div></div>
+</div>
+<div class="pw-card flush">
+  <div class="pw-card-h">
+    <h2>Inventory</h2>
+    <div class="d-flex gap-2">
+      <select id="crit-filter" class="form-select form-select-sm" style="width:auto" aria-label="Filter by criticality">
+        <option value="">All criticality</option>{% for c in ['Critical', 'High', 'Medium', 'Low'] %}<option>{{ c }}</option>{% endfor %}
+      </select>
+      <input id="asset-search" class="form-control form-control-sm" style="width:220px" placeholder="Filter assets" aria-label="Filter assets">
+    </div>
+  </div>
+  <div class="pw-scroll">
+  <table class="pw-table" id="asset-table">
+    <thead><tr><th>Asset ID</th><th>Hostname</th><th>Type</th><th>Environment</th><th>Criticality</th><th>Exposure</th><th>Components</th></tr></thead>
     <tbody>
     {% for a in assets %}
-      <tr>
-        <td><a href="/assets/{{ a.asset_id }}">{{ a.asset_id }}</a></td>
-        <td>{{ a.hostname }}</td>
+      <tr data-crit="{{ a.criticality }}">
+        <td class="cve">{{ a.asset_id }}</td>
+        <td><a class="host" href="/assets/{{ a.asset_id }}">{{ a.hostname }}</a></td>
         <td>{{ a.asset_type }}</td>
-        <td>{{ a.criticality }}</td>
-        <td>{{ a.exposure }}</td>
         <td>{{ a.environment }}</td>
+        <td><span class="pw-pill {{ crit_cls[a.criticality] }}">{{ a.criticality }}</span></td>
+        <td>{{ a.exposure }}</td>
         <td>{{ a.component_count }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
+</div>
+<script>
+  // Filters rows in the browser only (no data is changed).
+  function filterAssets() {
+    var q = document.getElementById("asset-search").value.toLowerCase();
+    var c = document.getElementById("crit-filter").value;
+    document.querySelectorAll("#asset-table tbody tr").forEach(function (tr) {
+      var ok = (!c || tr.getAttribute("data-crit") === c) && tr.textContent.toLowerCase().indexOf(q) !== -1;
+      tr.style.display = ok ? "" : "none";
+    });
+  }
+  document.getElementById("asset-search").addEventListener("input", filterAssets);
+  document.getElementById("crit-filter").addEventListener("change", filterAssets);
+</script>
 {% endif %}
 {% endblock %}

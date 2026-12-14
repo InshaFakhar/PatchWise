@@ -1,45 +1,85 @@
 {% extends "base.html" %}
+{% from "_macros.html" import priority, match, review, cvss, kev %}
 {% block title %}{{ d.f.cve_id }} on {{ d.f.hostname }} - PatchWise{% endblock %}
+{% block crumb %}<a href="/findings">Findings</a> <span>/</span> {{ d.f.cve_id }}{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
 {% set f = d.f %}
-{% set badge = {'confirmed': 'success', 'probable': 'primary', 'uncertain': 'warning', 'insufficient_data': 'secondary'} %}
-<nav class="small mb-2"><a href="/findings"><i class="bi bi-arrow-left"></i> All findings</a></nav>
+{% set can_write = (not request.state.user) or request.state.user.role == 'analyst' %}
 
-<div class="pw-card h-auto mb-3">
+<div class="pw-card mb-3" style="border-left: 5px solid var(--{{ f.priority }})">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
     <div>
-      <div class="text-muted small">Finding</div>
+      <div class="text-muted small mb-1">Finding</div>
       <h1 class="h3 mb-1">{{ f.cve_id }}</h1>
-      <div>{{ f.component }} {{ f.component_version or "(version unknown)" }} on
-        <a href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a>
+      <div class="mb-2">{{ f.component }} {{ f.component_version or "(version unknown)" }} on
+        <a href="/assets/{{ f.asset_id }}" class="fw-semibold">{{ f.hostname }}</a>
         <span class="text-muted small">({{ f.criticality }}, {{ f.exposure }})</span></div>
-      <div class="mt-2">
-        <span class="badge bg-{{ badge[f.status] }}">{{ f.status.replace('_', ' ') }}</span>
-        {% if f.in_kev %}<span class="badge bg-danger">CISA KEV{% if f.known_ransomware_use == 'Known' %} &middot; ransomware{% endif %}</span>{% endif %}
-        {% if d.decision %}<span class="badge bg-dark">decision: {{ d.decision.action }}</span>{% endif %}
+      <div class="d-flex flex-wrap gap-2">
+        {{ priority(f.priority) }} {{ match(f.status, f.reason) }}
+        {% if f.in_kev %}{{ kev(true, f.known_ransomware_use) }}{% endif %}
+        {{ review(f.review if f.review is defined else (d.decision.action if d.decision else 'undecided')) }}
       </div>
     </div>
-    <div class="text-end">
-      <div class="text-muted small">PatchWise rank</div>
-      <div class="display-6 fw-bold">#{{ f.rank }}</div>
-      <div class="text-muted">score {{ "%.1f"|format(f.score) }} / 100</div>
-      <div class="small text-muted">CVSS-only rank: #{{ f.cvss_rank }}</div>
+    <div class="d-flex gap-4 text-end">
+      <div><div class="text-muted small">PatchWise rank</div><div class="fs-2 fw-bold lh-1">#{{ f.rank }}</div></div>
+      <div><div class="text-muted small">Score</div><div class="fs-2 fw-bold lh-1">{{ "%.1f"|format(f.score) }}<span class="fs-6 text-muted"> / 100</span></div></div>
+      <div><div class="text-muted small">CVSS-only rank</div><div class="fs-2 fw-bold lh-1">#{{ f.cvss_rank }}</div></div>
     </div>
   </div>
 </div>
 
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
 {% if d.needs_check %}
-<div class="alert alert-warning">
-  <i class="bi bi-exclamation-triangle me-1"></i>
-  This match is <strong>{{ f.status.replace('_', ' ') }}</strong>, not confirmed. The score below assumes the match is right.
-  An analyst should check the evidence before patching.
+<div class="alert alert-warning d-flex gap-2">
+  <i class="bi bi-exclamation-triangle-fill"></i>
+  <div>This match is <strong>{{ f.status.replace('_', ' ') }}</strong>, not confirmed. The score below assumes the match is right.
+  An analyst should check the evidence before patching.</div>
 </div>
 {% endif %}
 
 <div class="row g-3">
-  <div class="col-lg-7">
-    <div class="pw-card h-auto mb-3">
+  <div class="col-xl-8">
+
+    <div class="pw-card mb-3">
+      <h2>Vulnerability information</h2>
+      {% if d.cve %}
+      <p class="mb-3">{{ d.cve.description or "No description stored." }}</p>
+      <dl class="pw-dl">
+        <dt>CVE ID</dt><dd>{{ f.cve_id }}</dd>
+        <dt>Published</dt><dd>{{ d.cve.published_date[:10] if d.cve.published_date else "unknown" }}</dd>
+        <dt>CVSS base score</dt><dd>{{ cvss(f.cvss_score) }}{% if d.cve.cvss_version %} <span class="text-muted">(v{{ d.cve.cvss_version }})</span>{% endif %} <span class="text-muted">{{ f.severity }} severity</span></dd>
+        {% if d.cve.cvss_vector %}<dt>CVSS vector</dt><dd><code>{{ d.cve.cvss_vector }}</code></dd>{% endif %}
+        <dt>EPSS</dt><dd>{% if d.epss %}{{ "%.4f"|format(d.epss.epss_score) }} <span class="text-muted">(chance of exploitation in 30 days{% if d.epss.percentile is not none %}; percentile {{ "%.2f"|format(d.epss.percentile) }}{% endif %}{% if d.epss.score_date %}; {{ d.epss.score_date }}{% endif %})</span>{% else %}<span class="text-muted">n/a</span>{% endif %}</dd>
+        <dt>CISA KEV</dt><dd>{% if d.kev %}<b class="text-danger">Listed</b>, added {{ d.kev.date_added }}{% if d.kev.due_date %}, due {{ d.kev.due_date }}{% endif %}{% if d.kev.known_ransomware_use %}, ransomware use: {{ d.kev.known_ransomware_use }}{% endif %}{% else %}not listed{% endif %}</dd>
+      </dl>
+      {% else %}<div class="text-muted">No CVE record stored.</div>{% endif %}
+    </div>
+
+    <div class="pw-card mb-3">
+      <h2>Affected software</h2>
+      <dl class="pw-dl">
+        <dt>Software</dt><dd>{{ f.component }}</dd>
+        <dt>Installed version</dt><dd>{{ f.component_version or "unknown" }}</dd>
+        {% if d.component and d.component.vendor %}<dt>Vendor</dt><dd>{{ d.component.vendor }}</dd>{% endif %}
+        {% if d.component and d.component.purl %}<dt>PURL</dt><dd><code>{{ d.component.purl }}</code></dd>{% endif %}
+        {% if d.component and d.component.cpe %}<dt>CPE</dt><dd><code>{{ d.component.cpe }}</code></dd>{% endif %}
+        <dt>Affected range</dt><dd>{{ d.affected_range or "not available" }}</dd>
+        <dt>Asset</dt><dd><a href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a>{% if d.asset %}, {{ d.asset.asset_type }}, {{ d.asset.environment }}, criticality {{ d.asset.criticality }}, {{ d.asset.exposure }}{% endif %}</dd>
+      </dl>
+    </div>
+
+    <div class="pw-card mb-3">
+      <h2>Match evidence</h2>
+      <dl class="pw-dl">
+        <dt>Status</dt><dd>{{ match(f.status) }}</dd>
+        <dt>Name evidence</dt><dd>{{ f.name_evidence.replace('_', ' ') }}</dd>
+        <dt>Version evidence</dt><dd>{{ f.version_evidence.replace('_', ' ') }}</dd>
+        <dt>Reason</dt><dd>{{ f.reason }}</dd>
+      </dl>
+    </div>
+
+    <div class="pw-card mb-3">
       <h2>Why this score</h2>
       <svg viewBox="0 0 100 8" preserveAspectRatio="none" width="100%" height="26" role="img"
            aria-label="Score {{ '%.1f'|format(f.score) }} out of 100, split by factor">
@@ -47,84 +87,73 @@
         {% for p in d.parts %}<rect x="{{ p.x }}" y="0" width="{{ p.width }}" height="8" fill="{{ p.colour }}"><title>{{ p.label }}: {{ '%.1f'|format(p.points) }} points</title></rect>{% endfor %}
       </svg>
       <div class="small text-muted mt-1">The bar is the full scale of 100 points. Empty space is points this finding did not earn.</div>
-      <table class="table table-sm mt-3 mb-0 align-middle">
+      <table class="pw-table mt-3">
         <thead><tr><th>Factor</th><th>Value</th><th class="text-end">Points</th></tr></thead>
         <tbody>
         {% for p in d.parts %}
           <tr>
             <td><svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="{{ p.colour }}"></rect></svg> {{ p.label }}</td>
             <td>{% if p.unknown %}<span class="text-muted">unknown (0 points)</span>{% else %}{{ p.raw }}{% endif %}</td>
-            <td class="text-end">{{ '%.1f'|format(p.points) }} <span class="text-muted">/ {{ '%.0f'|format(p.max_points) }}</span></td>
+            <td class="text-end"><b>{{ '%.1f'|format(p.points) }}</b> <span class="text-muted">/ {{ '%.0f'|format(p.max_points) }}</span></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
-      {% if d.biggest %}<p class="small text-muted mt-2 mb-0">Biggest contribution: <strong>{{ d.biggest.label }}</strong> ({{ '%.1f'|format(d.biggest.points) }} points).</p>{% endif %}
+      {% if d.biggest %}<p class="small text-muted mt-2 mb-0">Biggest contribution: <strong>{{ d.biggest.label }}</strong> ({{ '%.1f'|format(d.biggest.points) }} points).
+        The weights are our own initial values and are not validated against real incidents.</p>{% endif %}
     </div>
 
-    <div class="pw-card h-auto">
+    <div class="pw-card">
       <h2>Explanation</h2>
       <p class="mb-2">{{ f.explanation.text }}</p>
-      <div class="small text-muted">
+      <div class="pw-note">
         Source: {{ f.explanation.source }}{% if f.explanation.fallback_reason %} (fallback: {{ f.explanation.fallback_reason }}){% endif %}.
-        It describes the stored result; it does not calculate the score.
+        It describes the stored result; it does not calculate the score, and an explanation containing a number that is not in the stored result is rejected.
       </div>
     </div>
   </div>
 
-  <div class="col-lg-5">
-    <div class="pw-card h-auto mb-3">
-      <h2>Match evidence</h2>
-      <dl class="row small mb-0">
-        <dt class="col-5">Status</dt><dd class="col-7">{{ f.status.replace('_', ' ') }}</dd>
-        <dt class="col-5">Name evidence</dt><dd class="col-7">{{ f.name_evidence.replace('_', ' ') }}</dd>
-        <dt class="col-5">Version evidence</dt><dd class="col-7">{{ f.version_evidence.replace('_', ' ') }}</dd>
-        <dt class="col-5">Installed version</dt><dd class="col-7">{{ f.component_version or "unknown" }}</dd>
-        <dt class="col-12 mt-2">Reason</dt><dd class="col-12 mb-0">{{ f.reason }}</dd>
-      </dl>
-    </div>
-
-    <div class="pw-card h-auto mb-3">
+  <div class="col-xl-4">
+    <div class="pw-card mb-3">
       <h2>Analyst decision</h2>
       {% if d.decision %}
-        <p class="small mb-2">Current: <strong>{{ d.decision.action }}</strong> by {{ d.decision.analyst_name }}: {{ d.decision.reason }}</p>
+        <div class="mb-2">{{ review(d.decision.action) }} <span class="small text-muted">by {{ d.decision.analyst_name }}</span></div>
+        <p class="small mb-3">{{ d.decision.reason }}</p>
       {% else %}
-        <p class="small text-muted mb-2">No decision yet.</p>
+        <p class="small text-muted mb-3">No decision yet.</p>
       {% endif %}
       <form action="/review/decide" method="post">
         <input type="hidden" name="component_id" value="{{ f.component_id }}">
         <input type="hidden" name="cve_id" value="{{ f.cve_id }}">
         <input type="hidden" name="back" value="/findings/{{ f.match_id }}">
-        <div class="btn-group w-100 mb-2" role="group" aria-label="Decision">
-          <input type="radio" class="btn-check" name="action" id="act1" value="accept" checked>
-          <label class="btn btn-outline-success btn-sm" for="act1">Accept</label>
-          <input type="radio" class="btn-check" name="action" id="act2" value="bump">
-          <label class="btn btn-outline-danger btn-sm" for="act2">Bump</label>
-          <input type="radio" class="btn-check" name="action" id="act3" value="defer">
-          <label class="btn btn-outline-secondary btn-sm" for="act3">Defer</label>
+        <div class="pw-decide mb-2" role="group" aria-label="Decision">
+          <div><input type="radio" class="btn-check" name="action" id="act1" value="accept" checked><label class="btn btn-outline-success btn-sm w-100" for="act1">Accept</label></div>
+          <div><input type="radio" class="btn-check" name="action" id="act2" value="bump"><label class="btn btn-outline-danger btn-sm w-100" for="act2">Bump</label></div>
+          <div><input type="radio" class="btn-check" name="action" id="act3" value="defer"><label class="btn btn-outline-secondary btn-sm w-100" for="act3">Defer</label></div>
         </div>
-        <input name="reason" class="form-control form-control-sm mb-2" placeholder="Reason (required)" maxlength="500" required>
+        <textarea name="reason" class="form-control form-control-sm mb-2" rows="3" placeholder="Reason (required)" maxlength="500" required></textarea>
         {% if not request.state.user %}
         <input name="analyst" class="form-control form-control-sm mb-2" placeholder="Your name" maxlength="80" value="{{ analyst }}" required>
         {% endif %}
-        <button class="btn btn-primary btn-sm w-100" type="submit">Save decision</button>
-        <div class="small text-muted mt-2">A decision never changes the score. It is kept in the audit history.</div>
+        <button class="btn btn-primary btn-sm w-100" type="submit" {% if not can_write %}disabled title="Viewers have read-only access"{% endif %}>Save decision</button>
+        <div class="small text-muted mt-2">Accept: agree with the PatchWise priority. Bump: raise it. Defer: postpone it. A decision never changes the score; it is kept in the audit history.</div>
       </form>
       {% if d.history %}
       <hr>
-      <div class="small fw-semibold mb-1">History for this finding</div>
-      <ul class="list-unstyled small mb-0">
-        {% for h in d.history %}<li>{{ h.decided_at[:16].replace('T', ' ') }} UTC &middot; <strong>{{ h.action }}</strong> by {{ h.analyst_name }}: {{ h.reason }}</li>{% endfor %}
+      <div class="small fw-semibold mb-2">History for this finding</div>
+      <ul class="pw-timeline">
+        {% for h in d.history %}<li>{{ review(h.action) }} <span class="text-muted">{{ h.decided_at[:16].replace('T', ' ') }} UTC, {{ h.analyst_name }}</span><div class="text-muted">{{ h.reason }}</div></li>{% endfor %}
       </ul>
       {% endif %}
     </div>
 
-    <div class="pw-card h-auto">
-      <h2>Public data</h2>
-      <dl class="row small mb-0">
-        <dt class="col-5">CVSS</dt><dd class="col-7">{{ f.cvss_score if f.cvss_score is not none else "unknown" }}{% if f.cvss_version %} (v{{ f.cvss_version }}){% endif %}</dd>
-        <dt class="col-5">EPSS</dt><dd class="col-7">{{ "%.4f"|format(f.epss_score) if f.epss_score is not none else "n/a" }}</dd>
-        <dt class="col-5">CISA KEV</dt><dd class="col-7">{{ "yes" if f.in_kev else "no" }}{% if f.kev_due_date %} (due {{ f.kev_due_date }}){% endif %}</dd>
+    <div class="pw-card">
+      <h2>Quick facts</h2>
+      <dl class="pw-dl" style="grid-template-columns: 7.5rem 1fr">
+        <dt>CVSS</dt><dd>{{ cvss(f.cvss_score) }}</dd>
+        <dt>EPSS</dt><dd>{{ "%.4f"|format(f.epss_score) if f.epss_score is not none else "n/a" }}</dd>
+        <dt>CISA KEV</dt><dd>{{ "yes" if f.in_kev else "no" }}{% if f.kev_due_date %} (due {{ f.kev_due_date }}){% endif %}</dd>
+        <dt>Public data</dt><dd class="text-muted">NVD, CISA KEV, FIRST EPSS</dd>
       </dl>
     </div>
   </div>

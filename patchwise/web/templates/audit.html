@@ -1,30 +1,38 @@
 {% extends "base.html" %}
+{% from "_macros.html" import review, empty %}
 {% block title %}Audit history - PatchWise{% endblock %}
+{% block crumb %}Audit history{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-<h1 class="h3">Audit history</h1>
-<p class="text-muted">
-  Every Accept, Bump and Defer decision, newest first. This history is append-only:
-  decisions are never edited or deleted. The PatchWise rank and score shown are the values at the moment of the decision.
-</p>
+<div class="pw-head">
+  <div>
+    <h1>Audit history</h1>
+    <p>Every Accept, Bump and Defer decision, newest first. This history is append-only:
+      decisions are never edited or deleted. The PatchWise rank and score shown are the values at the moment of the decision.</p>
+  </div>
+</div>
 {% if not history %}
-  <div class="alert alert-info">No decisions yet. Make one on the <a href="/queue">Review queue</a>.</div>
+  <div class="pw-card">{{ empty('bi-clock-history', 'No decisions yet', 'Make one on the Review queue or on a finding page.') }}
+    <div class="text-center pb-3"><a class="btn btn-primary btn-sm" href="/queue">Open Review queue</a></div></div>
 {% else %}
-  <div class="table-responsive">
-  <table class="table table-striped table-sm">
+<div class="pw-card flush">
+  <div class="pw-card-h"><h2>{{ history|length }} decision{{ 's' if history|length != 1 }}</h2>
+    <input id="audit-search" class="form-control form-control-sm" style="max-width:260px" placeholder="Filter this list" aria-label="Filter audit list"></div>
+  <div class="pw-scroll">
+  <table class="pw-table" id="audit-table">
     <thead><tr>
       <th>Time (UTC)</th><th>Analyst</th><th>Decision</th><th>Asset</th><th>Software</th>
       <th>CVE</th><th>Rank then</th><th>Score then</th><th>Reason</th>
     </tr></thead>
     <tbody>
     {% for h in history %}
-      {% set colour = {'bump': 'danger', 'accept': 'success', 'defer': 'secondary'}[h.action] %}
       <tr>
-        <td>{{ h.decided_at }}</td>
+        <td style="white-space:nowrap">{{ h.decided_at }}</td>
         <td>{{ h.analyst_name }}</td>
-        <td><span class="badge bg-{{ colour }}">{{ h.action }}</span></td>
+        <td>{{ review(h.action) }}</td>
         <td>{{ h.hostname }}</td>
         <td>{{ h.component }} {{ h.component_version or "(version unknown)" }}</td>
-        <td>{{ h.cve_id }}</td>
+        <td class="cve">{{ h.cve_id }}</td>
         <td>{{ h.rank_at_decision if h.rank_at_decision is not none else "-" }}</td>
         <td>{{ "%.1f"|format(h.score_at_decision) if h.score_at_decision is not none else "-" }}</td>
         <td>{{ h.reason }}</td>
@@ -33,5 +41,14 @@
     </tbody>
   </table>
   </div>
+</div>
+<script>
+  document.getElementById("audit-search").addEventListener("input", function (e) {
+    var q = e.target.value.toLowerCase();
+    document.querySelectorAll("#audit-table tbody tr").forEach(function (tr) {
+      tr.style.display = tr.textContent.toLowerCase().indexOf(q) === -1 ? "none" : "";
+    });
+  });
+</script>
 {% endif %}
 {% endblock %}

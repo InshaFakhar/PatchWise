@@ -1,31 +1,53 @@
 {% extends "base.html" %}
+{% from "_macros.html" import priority, match, review, cvss, kev, score, empty %}
 {% block title %}{{ asset.hostname }} - PatchWise{% endblock %}
+{% block crumb %}<a href="/">Assets</a> <span>/</span> {{ asset.hostname }}{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-<h1 class="h3">{{ asset.hostname }} <small class="text-muted">({{ asset.asset_id }})</small></h1>
-<p>
-  Type: {{ asset.asset_type }} |
-  Criticality: <strong>{{ asset.criticality }}</strong> |
-  Exposure: <strong>{{ asset.exposure }}</strong> |
-  Environment: {{ asset.environment }}
-</p>
+<div class="pw-card mb-3">
+  <div class="text-muted small">Asset {{ asset.asset_id }}</div>
+  <h1 class="h3 mb-2">{{ asset.hostname }}</h1>
+  <div class="d-flex flex-wrap gap-4 small">
+    <div><span class="text-muted">Type</span><br><b>{{ asset.asset_type }}</b></div>
+    <div><span class="text-muted">Environment</span><br><b>{{ asset.environment }}</b></div>
+    <div><span class="text-muted">Criticality</span><br><b>{{ asset.criticality }}</b></div>
+    <div><span class="text-muted">Exposure</span><br><b>{{ asset.exposure }}</b></div>
+    <div><span class="text-muted">Components</span><br><b>{{ asset.components|length }}</b></div>
+    <div><span class="text-muted">Findings</span><br><b>{{ findings|length }}</b></div>
+  </div>
+</div>
 
-<h2 class="h5">Components (from SBOM)</h2>
-{% if not asset.components %}
-  <div class="alert alert-info">No components yet. Upload an SBOM for this asset.</div>
-{% else %}
-  <table class="table table-striped table-sm">
-    <thead><tr><th>Name</th><th>Version</th><th>Vendor</th><th>purl</th></tr></thead>
+<div class="pw-card flush mb-3">
+  <div class="pw-card-h"><h2>Findings on this asset</h2>{% if findings %}<a class="small" href="/findings?asset={{ asset.asset_id }}">Open in Findings</a>{% endif %}</div>
+  {% if findings %}
+  <div class="pw-scroll"><table class="pw-table">
+    <thead><tr><th>#</th><th>Priority</th><th>Score</th><th>CVE</th><th>Software</th><th>CVSS</th><th>KEV</th><th>Match</th><th>Review</th><th></th></tr></thead>
     <tbody>
-    {% for c in asset.components %}
+    {% for f in findings %}
       <tr>
-        <td>{{ c.name }}</td>
-        <td>{{ c.version or "unknown" }}</td>
-        <td>{{ c.vendor or "-" }}</td>
-        <td>{{ c.purl or "-" }}</td>
+        <td class="rank">{{ f.rank }}</td><td>{{ priority(f.priority) }}</td><td>{{ score(f.score, f.priority) }}</td>
+        <td class="cve">{{ f.cve_id }}</td><td>{{ f.component }} {{ f.component_version or "(version unknown)" }}</td>
+        <td>{{ cvss(f.cvss_score) }}</td><td>{{ kev(f.in_kev, f.known_ransomware_use) }}</td>
+        <td>{{ match(f.status, f.reason) }}</td><td>{{ review(f.review) }}</td>
+        <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/findings/{{ f.match_id }}">Details</a></td>
       </tr>
     {% endfor %}
     </tbody>
-  </table>
-{% endif %}
-<a href="/">&larr; Back to assets</a>
+  </table></div>
+  {% else %}{{ empty('bi-shield-check', 'No findings for this asset', 'Either no CVE matched its software, or matching has not been run yet.') }}{% endif %}
+</div>
+
+<div class="pw-card flush">
+  <div class="pw-card-h"><h2>Software components (from SBOM)</h2></div>
+  {% if asset.components %}
+  <div class="pw-scroll"><table class="pw-table">
+    <thead><tr><th>Name</th><th>Version</th><th>Vendor</th><th>PURL</th></tr></thead>
+    <tbody>
+    {% for c in asset.components %}
+      <tr><td class="cve">{{ c.name }}</td><td>{{ c.version or "(version unknown)" }}</td><td>{{ c.vendor or "-" }}</td><td><code>{{ c.purl or "-" }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('bi-box-seam', 'No components', 'Import an SBOM for this asset on the Import data page.') }}{% endif %}
+</div>
 {% endblock %}

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "_macros.html" import priority, match, review, cvss, kev, score, empty, bars %}
+{% block title %}Reports - PatchWise{% endblock %}
+{% block crumb %}Reports{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
+{% block content %}
+<div class="pw-head">
+  <div>
+    <h1>Reports</h1>
+    <p>A summary of the current prioritization and the patch shortlist, ready to export. Everything is counted from stored data; nothing is estimated.</p>
+  </div>
+  <button class="btn btn-outline-secondary btn-sm no-print" type="button" onclick="window.print()"><i class="bi bi-printer me-1"></i>Print this summary</button>
+</div>
+
+{% if r.total == 0 %}
+  <div class="pw-card">{{ empty('bi-file-earmark-bar-graph', 'No report yet', 'Import data and run matching to see a summary here.') }}
+    <div class="text-center pb-3"><a class="btn btn-primary btn-sm" href="/findings">Open Findings</a></div></div>
+{% else %}
+
+<div class="row g-3 mb-3">
+  {% for p, lbl in [('critical','Critical'),('high','High'),('medium','Medium'),('low','Low')] %}
+  <div class="col-6 col-xl-3"><a class="pw-stat acc-{{ p }}" href="/findings?priority={{ p }}"><div class="lbl">{{ lbl }} priority</div><div class="num">{{ r.priority_counts[p] }}</div><div class="sub">of {{ r.total }} findings</div></a></div>
+  {% endfor %}
+  <div class="col-6 col-xl-3"><a class="pw-stat acc-red" href="/findings?kev=yes"><div class="lbl">In CISA KEV</div><div class="num">{{ r.kev }}</div><div class="sub">{{ r.ransomware }} with known ransomware use</div></a></div>
+  <div class="col-6 col-xl-3"><a class="pw-stat acc-medium" href="/findings?status=check"><div class="lbl">Need analyst check</div><div class="num">{{ r.needs_check }}</div><div class="sub">match not confirmed</div></a></div>
+  <div class="col-6 col-xl-3"><a class="pw-stat acc-teal" href="/queue"><div class="lbl">Undecided</div><div class="num">{{ r.review_counts.undecided }}</div><div class="sub">{{ r.decisions }} decision{{ 's' if r.decisions != 1 }} recorded</div></a></div>
+  <div class="col-6 col-xl-3"><div class="pw-stat acc-slate"><div class="lbl">Review progress</div><div class="num">{{ r.total - r.review_counts.undecided }}<span class="fs-6 text-muted"> / {{ r.total }}</span></div><div class="sub">accepted {{ r.review_counts.accept }}, bumped {{ r.review_counts.bump }}, deferred {{ r.review_counts.defer }}</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="pw-card flush h-100">
+      <div class="pw-card-h"><h2>Patch shortlist: top 10 by PatchWise score</h2><a class="small" href="/queue">Review queue</a></div>
+      <div class="pw-scroll"><table class="pw-table">
+        <thead><tr><th>#</th><th>Priority</th><th>CVE</th><th>Asset</th><th>KEV</th><th>Match</th><th>Review</th></tr></thead>
+        <tbody>
+        {% for f in r.shortlist %}
+          <tr>
+            <td class="rank">{{ f.rank }}</td><td>{{ priority(f.priority) }}</td>
+            <td class="cve"><a href="/findings/{{ f.match_id }}" style="color:inherit">{{ f.cve_id }}</a><div class="sub">score {{ "%.1f"|format(f.score) }} &middot; {{ f.component }} {{ f.component_version or "(version unknown)" }}</div></td>
+            <td><a class="host" href="/assets/{{ f.asset_id }}">{{ f.hostname }}</a></td>
+            <td>{{ kev(f.in_kev, f.known_ransomware_use) }}</td><td>{{ match(f.status, f.reason) }}</td><td>{{ review(f.review) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="pw-card mb-3 no-print">
+      <h2>Export</h2>
+      <div class="d-grid gap-2">
+        <a class="btn btn-primary btn-sm text-start" href="/export/queue.csv"><i class="bi bi-filetype-csv me-2"></i>Patch shortlist (review queue), CSV</a>
+        <a class="btn btn-outline-primary btn-sm text-start" href="/export/queue.md"><i class="bi bi-markdown me-2"></i>Patch shortlist (review queue), Markdown</a>
+        <a class="btn btn-outline-secondary btn-sm text-start" href="/export/findings.csv"><i class="bi bi-download me-2"></i>All findings, CSV</a>
+        <a class="btn btn-outline-secondary btn-sm text-start" href="/export/findings.csv?priority=critical"><i class="bi bi-download me-2"></i>Critical findings only, CSV</a>
+        <a class="btn btn-outline-secondary btn-sm text-start" href="/export/findings.csv?kev=yes"><i class="bi bi-download me-2"></i>CISA KEV findings only, CSV</a>
+        <a class="btn btn-outline-secondary btn-sm text-start" href="/export/findings.csv?review=undecided"><i class="bi bi-download me-2"></i>Undecided findings only, CSV</a>
+      </div>
+      <div class="pw-note mt-3">A PDF export is not built yet. Use <b>Print this summary</b> and choose "Save as PDF" in your browser. To export any other filtered list, use the Export button on the Findings page.</div>
+    </div>
+    <div class="pw-card">
+      <h2>Findings by match confidence</h2>
+      {{ bars([{'label': 'confirmed', 'value': r.status_counts.confirmed, 'pct': (100 * r.status_counts.confirmed / r.total)|round|int},
+               {'label': 'probable', 'value': r.status_counts.probable, 'pct': (100 * r.status_counts.probable / r.total)|round|int},
+               {'label': 'uncertain', 'value': r.status_counts.uncertain, 'pct': (100 * r.status_counts.uncertain / r.total)|round|int},
+               {'label': 'insufficient data', 'value': r.status_counts.insufficient_data, 'pct': (100 * r.status_counts.insufficient_data / r.total)|round|int}], '#2f5bea') }}
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="pw-card flush h-100">
+      <div class="pw-card-h"><h2>Critical and High findings without a decision ({{ r.undecided_urgent|length }})</h2></div>
+      {% if r.undecided_urgent %}
+      <div class="pw-scroll"><table class="pw-table">
+        <thead><tr><th>#</th><th>Priority</th><th>CVE</th><th>Asset</th><th></th></tr></thead>
+        <tbody>
+        {% for f in r.undecided_urgent[:8] %}
+          <tr><td class="rank">{{ f.rank }}</td><td>{{ priority(f.priority) }}</td><td class="cve">{{ f.cve_id }}</td><td>{{ f.hostname }}</td>
+            <td class="text-end"><a class="btn btn-outline-primary btn-sm" href="/findings/{{ f.match_id }}">Review</a></td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% else %}{{ empty('bi-check2-circle', 'All urgent findings have a decision', 'No Critical or High finding is waiting for an analyst.') }}{% endif %}
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="pw-card flush h-100">
+      <div class="pw-card-h"><h2>Assets with the highest scores</h2></div>
+      <div class="pw-scroll"><table class="pw-table">
+        <thead><tr><th>Asset</th><th>Findings</th><th>KEV</th><th>Top score</th></tr></thead>
+        <tbody>
+        {% for a in r.top_assets %}
+          <tr><td><a class="host" href="/assets/{{ a.asset_id }}">{{ a.hostname }}</a><div class="sub">{{ a.criticality }}, {{ a.exposure }}</div></td>
+              <td>{{ a.findings }}</td><td>{{ a.kev }}</td><td><b>{{ "%.1f"|format(a.top_score) }}</b></td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+<div class="pw-card">
+  <h2>Method and data</h2>
+  <p class="small mb-2">Scores come from a fixed, rule-based formula with these initial weights (our own choice, not validated against real incidents):
+    {% for label, share in r.weights %}<span class="pw-pill pri-unknown">{{ label }} {{ "%.0f"|format(share) }}%</span> {% endfor %}
+    A language model is never used for scoring; the analyst makes the final decision.</p>
+  <p class="small text-muted mb-0">Public data:
+    {% for s in r.data_sources %}<b>{{ s.source }}</b> {{ s.records }} records{% if s.log %} (last load {{ s.log.fetched_at[:16].replace('T', ' ') }} UTC){% endif %}{{ '; ' if not loop.last }}{% endfor %}.
+    PatchWise does not discover vulnerabilities, scan systems or install patches.</p>
+</div>
+{% endif %}
+{% endblock %}

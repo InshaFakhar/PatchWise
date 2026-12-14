@@ -1,29 +1,29 @@
 {% extends "base.html" %}
 {% block title %}{{ view.title }} - PatchWise{% endblock %}
+{% block crumb %}<a href="/upload">Import data</a> <span>/</span> Import report{% endblock %}
+{% block page_class %}pw-page pw-plain{% endblock %}
 {% block content %}
-<h1 class="h3">{{ view.title }}</h1>
-
+<div class="pw-head">
+  <div><h1>{{ view.title }}</h1>
+    <p>{% if view.has_errors %}Some records were rejected. Accepted ones were still stored.{% else %}Everything was accepted.{% endif %}</p></div>
+  <div class="d-flex gap-2"><a class="btn btn-outline-secondary btn-sm" href="/upload">Import more</a><a class="btn btn-primary btn-sm" href="/findings">Go to Findings</a></div>
+</div>
 {% if view.stats %}
-<ul class="list-inline">
+<div class="row g-3 mb-3">
   {% for label, value in view.stats %}
-    <li class="list-inline-item"><span class="badge bg-secondary">{{ label }}: {{ value }}</span></li>
+  <div class="col-6 col-md"><div class="pw-stat {{ 'acc-critical' if label == 'Rejected' and value else 'acc-blue' }}"><div class="lbl">{{ label }}</div><div class="num">{{ value }}</div></div></div>
   {% endfor %}
-</ul>
+</div>
 {% endif %}
-
-{% if view.has_errors %}
-  <div class="alert alert-warning">Some records were rejected. Valid records (if any) were still imported.</div>
-  <table class="table table-sm">
+{% if view.errors %}
+<div class="pw-card flush">
+  <div class="pw-card-h"><h2>Rejected ({{ view.errors|length }})</h2></div>
+  <div class="pw-scroll"><table class="pw-table">
     <thead><tr><th>Where</th><th>Problem</th></tr></thead>
-    <tbody>
-    {% for where, message in view.errors %}
-      <tr><td>{{ where }}</td><td>{{ message }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+    <tbody>{% for where, msg in view.errors %}<tr><td class="cve">{{ where }}</td><td>{{ msg }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
 {% else %}
-  <div class="alert alert-success">No problems found.</div>
+<div class="alert alert-success"><i class="bi bi-check-circle me-1"></i>No problems found.</div>
 {% endif %}
-
-<a href="/upload">&larr; Upload another file</a> | <a href="/">View assets</a>
 {% endblock %}

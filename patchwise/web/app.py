@@ -125,12 +125,31 @@ def create_app(db_path=None, require_login=True):
         asset = services.get_asset(asset_id, db_path)
         if asset is None:
             raise HTTPException(status_code=404, detail="Asset not found")
-        return templates.TemplateResponse(request, "asset.html", {"asset": asset})
+        return templates.TemplateResponse(
+            request, "asset.html", {"asset": asset, "findings": services.asset_findings(asset_id, db_path)})
 
     @app.get("/findings")
-    def findings(request: Request, status: str = "", kev: str = "", q: str = "", sort: str = "rank"):
-        view = services.findings_view(db_path, status=status, kev=kev, q=q, sort=sort)
+    def findings(request: Request, status: str = "", kev: str = "", q: str = "", sort: str = "rank",
+                 priority: str = "", severity: str = "", review: str = "", asset: str = "",
+                 cve: str = "", page: str = "1"):
+        view = services.findings_view(db_path, status=status, kev=kev, q=q, sort=sort, priority=priority,
+                                      severity=severity, review=review, asset=asset, cve=cve, page=page)
         return templates.TemplateResponse(request, "findings.html", {"v": view})
+
+    @app.get("/export/findings.csv")
+    def export_findings_csv(status: str = "", kev: str = "", q: str = "", sort: str = "rank",
+                            priority: str = "", severity: str = "", review: str = "", asset: str = "",
+                            cve: str = ""):
+        # Same filters as the Findings page, so "Export" gives exactly the list on screen.
+        body = services.findings_csv(db_path, status=status, kev=kev, q=q, sort=sort, priority=priority,
+                                     severity=severity, review=review, asset=asset, cve=cve).encode("utf-8-sig")
+        return Response(
+            body, media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="patchwise_findings.csv"'})
+
+    @app.get("/reports")
+    def reports_page(request: Request):
+        return templates.TemplateResponse(request, "reports.html", {"r": services.reports_summary(db_path)})
 
     @app.get("/findings/{match_id}")
     def finding_detail(request: Request, match_id: int):
@@ -224,7 +243,8 @@ def create_app(db_path=None, require_login=True):
     @app.get("/upload")
     def upload_form(request: Request):
         assets = services.list_assets(db_path)
-        return templates.TemplateResponse(request, "upload.html", {"assets": assets})
+        return templates.TemplateResponse(
+            request, "upload.html", {"assets": assets, "sources": services.data_sources(db_path)})
 
     @app.post("/upload/inventory")
     def upload_inventory(request: Request, file: UploadFile = File(...)):

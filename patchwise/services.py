@@ -161,29 +161,93 @@ def sensitivity_report(db_path=None, config=None):
 FACTOR_COLOURS = {"cvss": "#6366f1", "epss": "#f97316", "kev": "#ef4444",
                   "criticality": "#14b8a6", "exposure": "#3b82f6"}
 NEEDS_CHECK = ("probable", "uncertain", "insufficient_data")
+
+# Priority bands are only a DISPLAY label for the PatchWise score (0-100). They use the same
+# cut-offs as the dashboard's "score band" chart. The cut-offs are our own initial choice
+# (not validated); the score, the rank and the ranking formula are never touched by them.
+PRIORITY_ORDER = ("critical", "high", "medium", "low")
+PRIORITY_LABELS = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low"}
+PRIORITY_RANGES = {"critical": "score 90-100", "high": "score 70-89", "medium": "score 50-69", "low": "score below 50"}
+SEVERITY_ORDER = ("critical", "high", "medium", "low", "unknown")
+REVIEW_ORDER = ("undecided", "accept", "bump", "defer")
+
+
+def priority_of(score):
+    return ("critical" if score >= 90 else "high" if score >= 70
+            else "medium" if score >= 50 else "low")
+
+
+def severity_of(cvss):
+    """Standard CVSS v3 qualitative rating of the CVSS base score (None -> 'unknown')."""
+    if cvss is None:
+        return "unknown"
+    return ("critical" if cvss >= 9.0 else "high" if cvss >= 7.0
+            else "medium" if cvss >= 4.0 else "low")
+
+
+_REVIEW_RANK = {"bump": 0, "undecided": 1, "accept": 2, "defer": 3}
 SORTS = {
-    "rank": ("PatchWise rank", lambda f: f["rank"]),
+    "rank": ("PatchWise rank (priority)", lambda f: f["rank"]),
     "cvss": ("CVSS (high first)", lambda f: (f["cvss_score"] is None, -(f["cvss_score"] or 0), f["rank"])),
     "epss": ("EPSS (high first)", lambda f: (f["epss_score"] is None, -(f["epss_score"] or 0), f["rank"])),
+    "kev": ("CISA KEV first", lambda f: (not f["in_kev"], f["rank"])),
     "asset": ("Asset name", lambda f: (f["hostname"], f["rank"])),
+    "cve": ("CVE ID", lambda f: (f["cve_id"], f["rank"])),
+    "review": ("Review status", lambda f: (_REVIEW_RANK[f["review"]], f["rank"])),
 }
+PER_PAGE = 20
 
 
-def findings_view(db_path=None, status="", kev="", q="", sort="rank"):
+def _latest_by_finding(db_path):
+    conn = get_connection(db_path)
+    try:
+        return decisions.latest_decisions(conn)
+    finally:
+        conn.close()
+
+
+def _annotated(db_path):
+    """The ranking plus display-only labels (priority, severity, review). Rank/score untouched."""
+    ranked = list_ranked(db_path)
+    latest = _latest_by_finding(db_path)
+    for f in ranked:
+        f["priority"] = priority_of(f["score"])
+        f["severity"] = severity_of(f["cvss_score"])
+        d = latest.get((f["component_id"], f["cve_id"]))
+        f["review"] = d["action"] if d else "undecided"
+        f["review_by"] = d["analyst_name"] if d else None
+    return ranked
+
+
+def _choice(value, allowed):
+    return value if value in allowed else ""
+
+
+def findings_view(db_path=None, status="", kev="", q="", sort="rank", priority="", severity="",
+                  review="", asset="", cve="", page=1):
     """Findings with their PatchWise rank, filtered and sorted for the Findings page.
 
     Filtering and sorting only change what is SHOWN. The rank and score of a finding
     never change here (they come from the ranking engine).
-    status: one match status, or "check" (= probable, uncertain or insufficient data).
-    kev:    "yes" shows only findings listed in CISA KEV.
-    q:      text searched in CVE, hostname and software name.
+    status:   one match status (match confidence), or "check" (= probable, uncertain, insufficient data).
+    kev:      "yes" shows only findings listed in CISA KEV.
+    priority: critical / high / medium / low (display band of the score).
+    severity: critical / high / medium / low / unknown (CVSS rating).
+    review:   undecided / accept / bump / defer (latest analyst decision).
+    asset:    an asset_id.   cve: part of a CVE ID.   q: text searched in CVE, hostname and software.
     """
-    everything = list_ranked(db_path)
+    everything = _annotated(db_path)
     counts = count_by_status(everything)
+    asset_choices = sorted({(f["asset_id"], f["hostname"]) for f in everything}, key=lambda t: t[1])
     status = status if status in matcher.STATUS_ORDER or status == "check" else ""
     kev = "yes" if kev == "yes" else ""
     sort = sort if sort in SORTS else "rank"
+    priority = _choice(priority, PRIORITY_ORDER)
+    severity = _choice(severity, SEVERITY_ORDER)
+    review = _choice(review, REVIEW_ORDER)
+    asset = asset if asset in {a for a, _ in asset_choices} else ""
     q = (q or "").strip()[:100]
+    cve = (cve or "").strip()[:40]
 
     rows = everything
     if status == "check":
@@ -192,15 +256,61 @@ def findings_view(db_path=None, status="", kev="", q="", sort="rank"):
         rows = [f for f in rows if f["status"] == status]
     if kev:
         rows = [f for f in rows if f["in_kev"]]
+    if priority:
+        rows = [f for f in rows if f["priority"] == priority]
+    if severity:
+        rows = [f for f in rows if f["severity"] == severity]
+    if review:
+        rows = [f for f in rows if f["review"] == review]
+    if asset:
+        rows = [f for f in rows if f["asset_id"] == asset]
+    if cve:
+        rows = [f for f in rows if cve.lower() in f["cve_id"].lower()]
     if q:
         needle = q.lower()
         rows = [f for f in rows if needle in f["cve_id"].lower() or needle in f["hostname"].lower()
                 or needle in f["component"].lower()]
     rows = sorted(rows, key=SORTS[sort][1])
-    return {"rows": rows, "counts": counts, "total": len(everything), "shown": len(rows),
-            "status": status, "kev": kev, "q": q, "sort": sort,
+
+    try:
+        page = int(page)
+    except (TypeError, ValueError):
+        page = 1
+    pages = max(1, -(-len(rows) // PER_PAGE))
+    page = min(max(page, 1), pages)
+    page_rows = rows[(page - 1) * PER_PAGE: page * PER_PAGE]
+    active = {k: v for k, v in (("q", q), ("cve", cve), ("priority", priority), ("severity", severity),
+                                ("status", status), ("review", review), ("kev", kev), ("asset", asset)) if v}
+    return {"rows": rows, "page_rows": page_rows, "page": page, "pages": pages, "per_page": PER_PAGE,
+            "counts": counts, "total": len(everything), "shown": len(rows),
+            "status": status, "kev": kev, "q": q, "sort": sort, "priority": priority,
+            "severity": severity, "review": review, "asset": asset, "cve": cve,
             "sort_choices": [(k, v[0]) for k, v in SORTS.items()],
-            "filtered": bool(status or kev or q)}
+            "asset_choices": asset_choices, "active": active,
+            "priority_counts": {p: sum(1 for f in everything if f["priority"] == p) for p in PRIORITY_ORDER},
+            "review_counts": {r: sum(1 for f in everything if f["review"] == r) for r in REVIEW_ORDER},
+            "severity_counts": {v: sum(1 for f in everything if f["severity"] == v) for v in SEVERITY_ORDER},
+            "kev_count": sum(1 for f in everything if f["in_kev"]),
+            "filtered": bool(active)}
+
+
+def findings_csv(db_path=None, **filters):
+    """The currently filtered Findings list as CSV (same filters as the page). Read-only export."""
+    import csv, io
+    rows = findings_view(db_path, **filters)["rows"]
+    cols = ["patchwise_rank", "score", "priority", "cve_id", "cvss", "severity", "epss", "in_kev",
+            "ransomware_use", "match_status", "review_status", "asset", "software", "version"]
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\r\n")
+    w.writerow(cols)
+    for f in rows:
+        w.writerow([reports.csv_safe(v) for v in (
+            f["rank"], round(f["score"], 1), f["priority"], f["cve_id"],
+            "" if f["cvss_score"] is None else f["cvss_score"], f["severity"],
+            "" if f["epss_score"] is None else f["epss_score"], "yes" if f["in_kev"] else "no",
+            f["known_ransomware_use"] or "", f["status"], f["review"], f["hostname"],
+            f["component"], f["component_version"] or "")])
+    return out.getvalue()
 
 
 def _raw_text(name, raw):
@@ -239,8 +349,33 @@ def get_finding(match_id, db_path=None):
         conn.close()
     history = [d for d in list_audit(db_path)
                if d["component_id"] == item["component_id"] and d["cve_id"] == item["cve_id"]]
+    item["priority"] = priority_of(item["score"])
+    item["severity"] = severity_of(item["cvss_score"])
     return {"f": item, "parts": parts, "biggest": biggest, "decision": latest, "history": history,
-            "needs_check": item["status"] in NEEDS_CHECK}
+            "needs_check": item["status"] in NEEDS_CHECK, **_finding_facts(item, db_path)}
+
+
+def _finding_facts(item, db_path):
+    """Stored public data and software details for one finding (read only, nothing invented)."""
+    conn = get_connection(db_path)
+    try:
+        cve = conn.execute("SELECT * FROM cves WHERE cve_id = ?", (item["cve_id"],)).fetchone()
+        kev = conn.execute("SELECT * FROM kev WHERE cve_id = ?", (item["cve_id"],)).fetchone()
+        epss = conn.execute("SELECT * FROM epss WHERE cve_id = ?", (item["cve_id"],)).fetchone()
+        comp = conn.execute("SELECT * FROM components WHERE component_id = ?", (item["component_id"],)).fetchone()
+        match = conn.execute("SELECT affected_cpe FROM matches WHERE match_id = ?", (item["match_id"],)).fetchone()
+        row = None
+        if match and match["affected_cpe"]:
+            row = conn.execute("SELECT * FROM cve_affected_products WHERE cve_id = ? AND cpe_criteria = ?",
+                               (item["cve_id"], match["affected_cpe"])).fetchone()
+        asset = conn.execute("SELECT * FROM assets WHERE asset_id = ?", (item["asset_id"],)).fetchone()
+    finally:
+        conn.close()
+    return {"cve": dict(cve) if cve else None, "kev": dict(kev) if kev else None,
+            "epss": dict(epss) if epss else None, "component": dict(comp) if comp else None,
+            "asset": dict(asset) if asset else None,
+            "affected_range": matcher.describe_range(dict(row)) if row else None,
+            "affected_cpe": match["affected_cpe"] if match else None}
 
 
 # ---------- dashboard ----------
@@ -293,7 +428,16 @@ def dashboard_summary(db_path=None):
     band_bars = _bars(list(bands.items()))
     decision_bars = _bars([("accept", counts["accept"]), ("bump", counts["bump"]),
                            ("defer", counts["defer"]), ("undecided", counts["undecided"])])
+    annotated = _annotated(db_path)
+    priority_counts = {p: sum(1 for f in annotated if f["priority"] == p) for p in PRIORITY_ORDER}
+    attention = [f for f in annotated if f["review"] == "undecided"][:6]
+    recent = list_audit(db_path)[:5]
     return {
+        "priority_counts": priority_counts,
+        "attention": attention,
+        "recent_decisions": recent,
+        "data_sources": data_sources(db_path),
+        "ransomware": sum(1 for f in annotated if f["in_kev"] and f["known_ransomware_use"] == "Known"),
         "status_donut": _donut(status_bars, STATUS_COLOURS),
         "band_donut": _donut(band_bars, BAND_COLOURS),
         "decision_donut": _donut(decision_bars, DECISION_COLOURS),
@@ -365,6 +509,59 @@ def export_queue_markdown(db_path=None, generated_at=None):
     from datetime import datetime, timezone
     stamp = generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     return reports.queue_to_markdown(list_queue(db_path), weight_shares(), stamp)
+
+
+# ---------- data sources, reports page, asset page ----------
+
+def data_sources(db_path=None):
+    """Latest load of each public data source from the fetch log, plus record counts."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    try:
+        out = []
+        for name, table in (("NVD", "cves"), ("KEV", "kev"), ("EPSS", "epss")):
+            n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            log = conn.execute("SELECT * FROM data_fetch_log WHERE source = ? ORDER BY log_id DESC LIMIT 1",
+                               (name,)).fetchone()
+            out.append({"source": name, "records": n, "log": dict(log) if log else None})
+        return out
+    finally:
+        conn.close()
+
+
+def reports_summary(db_path=None):
+    """Numbers for the Reports page. Everything is counted from stored data."""
+    annotated = _annotated(db_path)
+    queue = list_queue(db_path)
+    per_asset = {}
+    for f in annotated:
+        e = per_asset.setdefault(f["asset_id"], {"asset_id": f["asset_id"], "hostname": f["hostname"],
+                                                   "criticality": f["criticality"], "exposure": f["exposure"],
+                                                   "findings": 0, "top_score": 0.0, "kev": 0})
+        e["findings"] += 1
+        e["top_score"] = max(e["top_score"], f["score"])
+        e["kev"] += 1 if f["in_kev"] else 0
+    undecided_urgent = [f for f in annotated if f["review"] == "undecided" and f["priority"] in ("critical", "high")]
+    return {
+        "total": len(annotated),
+        "priority_counts": {p: sum(1 for f in annotated if f["priority"] == p) for p in PRIORITY_ORDER},
+        "status_counts": count_by_status(annotated),
+        "review_counts": review_queue.queue_counts(queue),
+        "kev": sum(1 for f in annotated if f["in_kev"]),
+        "ransomware": sum(1 for f in annotated if f["in_kev"] and f["known_ransomware_use"] == "Known"),
+        "needs_check": sum(1 for f in annotated if f["status"] in NEEDS_CHECK),
+        "undecided_urgent": undecided_urgent,
+        "top_assets": sorted(per_asset.values(), key=lambda e: (-e["top_score"], e["hostname"]))[:8],
+        "shortlist": annotated[:10],
+        "data_sources": data_sources(db_path),
+        "weights": weight_shares(),
+        "decisions": len(list_audit(db_path)),
+    }
+
+
+def asset_findings(asset_id, db_path=None):
+    """The findings of one asset, best PatchWise rank first (for the asset page)."""
+    return [f for f in _annotated(db_path) if f["asset_id"] == asset_id]
 
 
 # ---------- uploads ----------
